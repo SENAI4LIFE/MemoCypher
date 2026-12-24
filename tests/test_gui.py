@@ -105,6 +105,15 @@ def test_every_part_of_the_window_takes_the_light_colours(app):
     assert not used & (set(theme_mod.DARK.values()) - set(theme_mod.LIGHT.values()))
 
 
+@pytest.mark.parametrize("name", ["TButton", "Accent.TButton"])
+def test_a_disabled_button_looks_disabled_under_the_pointer(app, name):
+    disabled, pointed_at = (
+        ttk.Style(app).lookup(name, "background", state)
+        for state in (["disabled"], ["disabled", "active"])
+    )
+    assert pointed_at == disabled
+
+
 def test_the_menus_take_the_colours_of_the_theme(app):
     if app._windowingsystem != "x11":
         pytest.skip("the system draws the menus")

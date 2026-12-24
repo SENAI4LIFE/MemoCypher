@@ -149,7 +149,7 @@ class Theme:
         )
         style.map(
             "TButton",
-            background=[("active", colors["border"]), ("disabled", colors["surface"])],
+            background=[("disabled", colors["surface"]), ("active", colors["border"])],
             foreground=[("disabled", colors["muted"])],
         )
         style.configure(
@@ -161,7 +161,7 @@ class Theme:
         )
         style.map(
             "Accent.TButton",
-            background=[("active", colors["accent_hover"]), ("disabled", colors["surface_alt"])],
+            background=[("disabled", colors["surface_alt"]), ("active", colors["accent_hover"])],
             foreground=[("disabled", colors["muted"])],
         )
         style.configure(
