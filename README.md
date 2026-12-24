@@ -196,10 +196,12 @@ header       JSON      version, credential type, scrypt parameters + salt,
 body         segments  AES-256-GCM sealed 1 MiB plaintext segments
 ```
 
-A per-file content key is derived with HKDF-SHA256 over the master key, salted,
-and bound to the exact header bytes. Each segment's nonce is a random per-file
-prefix plus the segment index plus a final-segment flag; the flag and the
-positional index make truncation, reordering and extension fail authentication.
+The master key is the key file's 256 bits, or scrypt over the passphrase in
+Unicode NFC form encoded as UTF-8. A per-file content key is derived from it
+with HKDF-SHA256, salted, and bound to the exact header bytes. Each segment's
+nonce is a random per-file prefix plus the segment index plus a final-segment
+flag; the flag and the positional index make truncation, reordering and
+extension fail authentication.
 
 ## Security
 

@@ -33,6 +33,7 @@ import hmac
 import json
 import os
 import struct
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -137,7 +138,7 @@ class PassphraseCredential(Credential):
 
     def master_key_for_encrypt(self) -> tuple[bytes, dict]:
         salt = os.urandom(_HKDF_SALT_LEN)
-        master_key = self._params.derive(self._passphrase, salt)
+        master_key = self._params.derive(self._spellings()[0], salt)
         fields = {
             "cred": self.cred_type,
             "kdf": {**self._params.to_dict(), "salt": _b64(salt)},
@@ -148,11 +149,23 @@ class PassphraseCredential(Credential):
         if header.kdf is None:
             raise UnsupportedFormatError("Container has no KDF block but a passphrase was given.")
         params, salt = _parse_kdf(header.kdf)
-        master_key = params.derive(self._passphrase, salt)
-        expected = _passphrase_key_id(salt, master_key)
-        if not _ct_equal(expected, header.key_id):
-            raise WrongCredentialError("Incorrect passphrase.")
-        return master_key
+        for spelling in self._spellings():
+            master_key = params.derive(spelling, salt)
+            if _ct_equal(_passphrase_key_id(salt, master_key), header.key_id):
+                return master_key
+        raise WrongCredentialError("Incorrect passphrase.")
+
+    def _spellings(self) -> list[str]:
+        """Encodings of the same passphrase, the one for new containers first.
+
+        Depending on the system and the program it comes from, an accented
+        letter is one code point or a letter followed by a mark. New containers
+        use the first form (NFC); version 1.0.0 used whatever it received.
+        """
+
+        given = self._passphrase
+        forms = (unicodedata.normalize("NFC", given), given, unicodedata.normalize("NFD", given))
+        return list(dict.fromkeys(forms))
 
 
 class KeyFileCredential(Credential):

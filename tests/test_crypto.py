@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
 import json
@@ -16,6 +17,15 @@ from memocypher.errors import (
     WrongCredentialError,
 )
 
+COMPOSED = "cora\u00e7\u00e3o"
+DECOMPOSED = "corac\u0327a\u0303o"
+MADE_BY_1_0_0_WITH_DECOMPOSED = base64.b64decode(
+    "TUNZUEhFUjEBD3siY3JlZCI6InBhc3NwaHJhc2UiLCJrZGYiOnsiYWxnbyI6InNjcnlwdCIsIm4iOjEwMjQsInAiOjEs"
+    "InIiOjgsInNhbHQiOiJGNTJRdFFmNExPQ1JZcE8rMUQya3ZBPT0ifSwia2V5X2lkIjoiN2M3M2U1MjdlNjJkMGM2ZSIs"
+    "InN0cmVhbSI6eyJhbGdvIjoiQUVTLTI1Ni1HQ00tSEtERi1TVFJFQU0iLCJoa2RmX3NhbHQiOiJKaENiejdTT0o1MTlS"
+    "R0tkZ0V2QUZnPT0iLCJub25jZV9wcmVmaXgiOiJxbHZpcGtVMFlnPT0iLCJzZWdtZW50IjoxMDQ4NTc2fSwidmVyc2lv"
+    "biI6MX1lUztaYYzANB6hOI6da01QDVU/sWtKf0Cg/w7c1SBeUw=="
+)
 SEGMENT = 256
 SIZES = [0, 1, SEGMENT - 1, SEGMENT, SEGMENT + 1, 3 * SEGMENT, 5 * SEGMENT + 7]
 
@@ -57,6 +67,15 @@ def test_wrong_passphrase_rejected(fast_scrypt):
     blob = _encrypt(os.urandom(500), good)
     with pytest.raises(WrongCredentialError):
         _decrypt(blob, bad)
+
+
+@pytest.mark.parametrize("typed", [COMPOSED, DECOMPOSED])
+def test_accented_passphrase_opens_in_either_unicode_form(typed, fast_scrypt):
+    reader = crypto.PassphraseCredential(typed, fast_scrypt)
+    for written in (COMPOSED, DECOMPOSED):
+        blob = _encrypt(b"data", crypto.PassphraseCredential(written, fast_scrypt))
+        assert _decrypt(blob, reader) == b"data"
+    assert _decrypt(MADE_BY_1_0_0_WITH_DECOMPOSED, reader) == b"written by 1.0.0"
 
 
 def test_wrong_keyfile_rejected():
