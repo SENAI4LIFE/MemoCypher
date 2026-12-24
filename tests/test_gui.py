@@ -73,13 +73,56 @@ def test_app_builds_and_toggles_theme(app):
     assert app.mode == "dark"
 
 
-def _labels_showing(widget, image) -> list:
-    found = []
+def _inside(widget):
+    """Every widget inside ``widget``, at any depth."""
+
     for child in widget.winfo_children():
-        if isinstance(child, ttk.Label) and str(image) in child.cget("image"):
-            found.append(child)
-        found.extend(_labels_showing(child, image))
-    return found
+        yield child
+        yield from _inside(child)
+
+
+def _rows(tree) -> list[tuple]:
+    return [(tree.item(i, "text"), *tree.item(i, "values")) for i in tree.get_children()]
+
+
+def test_every_part_of_the_window_takes_the_light_colours(app):
+    app.toggle_mode()
+    used = {
+        str(widget.cget(option))
+        for widget in _inside(app)
+        for option in ("background", "foreground")
+        if option in widget.configure()
+    }
+    assert used & set(theme_mod.LIGHT.values())
+    assert not used & (set(theme_mod.DARK.values()) - set(theme_mod.LIGHT.values()))
+
+
+def test_the_window_keeps_its_state_when_its_colours_change(app, tmp_path):
+    (tmp_path / "damaged.mcz").write_bytes(b"MCYPHER1\x00\x02{\xff")
+    ref = keys.generate_keyfile(tmp_path / "k")
+    app.workspace_dir = tmp_path
+    app.refresh()
+    app.segments._select("encrypted")
+    app.cred_segments._select("keyfile")
+    app.keyfile_path.set(str(ref.path))
+    app._stage_paths([tmp_path / "damaged.mcz"])
+    app.decrypt_selection()
+
+    def state():
+        return (
+            _rows(app.tree), _rows(app.results), app.results_wrap.winfo_manager(),
+            app.segments.value, app.cred_segments.value, app.key_info.cget("text"),
+            app.key_frame.winfo_manager(), app.pass_frame.winfo_manager(),
+        )
+
+    before = state()
+    assert len(before[0]) == 2 and len(before[1]) == 1 and before[2] == "grid"
+    app.toggle_mode()
+    assert state() == before
+
+
+def _labels_showing(widget, image) -> list:
+    return [w for w in _inside(widget) if isinstance(w, ttk.Label) and str(image) in w.cget("image")]
 
 
 def test_window_icon_and_brand_glyph(app):
@@ -93,7 +136,7 @@ def test_window_icon_and_brand_glyph(app):
     assert str(title.cget("style")) == "H1.TLabel"
 
     app.toggle_mode()
-    assert _labels_showing(app, app.brand_glyph) == [glyph_label]
+    assert len(_labels_showing(app, app.brand_glyph)) == 1
     assert app.brand_glyph.width() in icons.GLYPH_SIZES
 
 

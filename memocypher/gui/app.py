@@ -17,6 +17,7 @@ from ..batch import (
     ItemFinished,
     ItemProgress,
     ItemStarted,
+    ItemStatus,
 )
 from ..crypto import Credential, PassphraseCredential, format_key_id
 from ..errors import KeyFileError, MemocypherError
@@ -73,22 +74,20 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._passphrase_cache: str | None = None
         self._passphrase_proven = False
         self.keyfile_path = tk.StringVar()
+        self.keyfile_path.trace_add("write", lambda *_: self._refresh_key_info())
         self.collision_choice = tk.StringVar(value="ask")
         self.delete_after = tk.BooleanVar(value=False)
         self.staged: list[Path] = []
         self.runner: BatchRunner | None = None
         self._row_meta: dict[str, FileEntry | Path] = {}
         self._sort_state: tuple[str, bool] = ("name", False)
+        self._outcomes: list[tuple[str, ItemStatus, str]] = []
+        self._results_visible = False
         self._batch_total = 1
         self._batch_done_bytes = 0
         self._closing = False
 
-        self.toast = Toast(self, self.theme)
-
-        self._build_menu()
-        self._build_toolbar()
-        self._build_body()
-        self._build_statusbar()
+        self._build()
         self._bind_keys()
 
         self.after(120, self.refresh)
@@ -96,6 +95,20 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         if self._windowingsystem == "aqua":
             self.createcommand("::tk::mac::Quit", self._on_close)
+
+    def _build(self) -> None:
+        """Fill the window. Everything on it is made again when its look changes."""
+
+        for child in self.winfo_children():
+            child.destroy()
+        workspace, self.workspace = self.workspace, None
+        self.toast = Toast(self, self.theme)
+        self._build_menu()
+        self._build_toolbar()
+        self._build_body()
+        self._build_statusbar()
+        self.workspace = workspace
+        self._populate()
 
     def _build_menu(self) -> None:
         menubar = tk.Menu(self)
@@ -165,6 +178,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.theme,
             [("all", "All"), ("plaintext", "Plaintext"), ("encrypted", "Encrypted"), ("keyfile", "Keys")],
             command=self._on_filter,
+            initial=self.view_filter,
         )
         self.segments.pack(side="left")
         self.count_label = ttk.Label(filters, text="", style="Muted.TLabel")
@@ -226,12 +240,14 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.theme,
             [("passphrase", "Passphrase"), ("keyfile", "Key file")],
             command=self._on_cred_mode,
+            initial=self.credential_mode,
         )
         self.cred_segments.pack(anchor="w", pady=(0, SM))
 
         self.pass_frame = ttk.Frame(cred.body, style="Card.TFrame")
-        self.cred_status = ttk.Label(self.pass_frame, text="Not set", style="CardMuted.TLabel")
+        self.cred_status = ttk.Label(self.pass_frame, style="CardMuted.TLabel")
         self.cred_status.pack(side="left")
+        self._show_passphrase_state()
         ttk.Button(self.pass_frame, text="Set...", style="Ghost.TButton", command=self.set_passphrase).pack(side="right")
 
         self.key_frame = ttk.Frame(cred.body, style="Card.TFrame")
@@ -239,11 +255,11 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         krow.pack(fill="x")
         ttk.Entry(krow, textvariable=self.keyfile_path).pack(side="left", fill="x", expand=True)
         ttk.Button(krow, text="...", style="Ghost.TButton", width=3, command=self.browse_keyfile).pack(side="left", padx=(XS, 0))
-        self.key_info = ttk.Label(self.key_frame, text="No key file selected", style="CardMuted.TLabel", wraplength=260)
+        self.key_info = ttk.Label(self.key_frame, style="CardMuted.TLabel", wraplength=260)
         self.key_info.pack(anchor="w", pady=(XS, 0))
+        self._refresh_key_info()
         ttk.Button(self.key_frame, text="Generate new key file...", style="Ghost.TButton", command=self.generate_key).pack(anchor="w", pady=(XS, 0))
-        self.keyfile_path.trace_add("write", lambda *_: self._refresh_key_info())
-        self._on_cred_mode("passphrase")
+        self._on_cred_mode(self.credential_mode)
 
         enc = Card(col, self.theme, "Encrypt", self.theme.c("encrypted"))
         enc.pack(fill="x", pady=(0, SM))
@@ -290,8 +306,10 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.results.pack(fill="x", pady=(SM, 0))
         for tag, color in (("ok", self.theme.c("success")), ("failed", self.theme.c("danger")), ("skipped", self.theme.c("muted"))):
             self.results.tag_configure(tag, foreground=color)
-        self._results_visible = True
-        self._toggle_results()
+        for outcome in self._outcomes:
+            self._show_outcome(*outcome)
+        if not self._results_visible:
+            self.results_wrap.grid_remove()
 
     def _build_statusbar(self) -> None:
         bar = ttk.Frame(self, padding=(LG, SM))
@@ -470,6 +488,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if value:
             self._passphrase_cache = value
             self._passphrase_proven = True
+            self._show_passphrase_state()
+
+    def _show_passphrase_state(self) -> None:
+        if self._passphrase_cache is None:
+            self.cred_status.configure(text="Not set", foreground="")
+        else:
             self.cred_status.configure(text="Passphrase set", foreground=self.theme.c("success"))
 
     def browse_keyfile(self) -> None:
@@ -520,7 +544,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 return None
             self._passphrase_cache = value
             self._passphrase_proven = for_encrypt
-            self.cred_status.configure(text="Passphrase set", foreground=self.theme.c("success"))
+            self._show_passphrase_state()
         return PassphraseCredential(self._passphrase_cache)
 
     def _gather_encrypt_targets(self) -> list[Path]:
@@ -633,15 +657,15 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def _start_batch(self, jobs, skipped, *, verb: str) -> None:
         if not jobs:
             if skipped:
-                self._show_results([], skipped)
+                self._clear_results()
+                self._report_skipped(skipped)
                 self.toast.show(f"Nothing to do - {len(skipped)} skipped.", "warning")
             else:
                 self.toast.show("Nothing to do.", "info")
             return
         self._batch_total = max(sum(j.total_bytes for j in jobs), 1)
         self._batch_done_bytes = 0
-        self.results.delete(*self.results.get_children())
-        self._show_results_panel()
+        self._clear_results()
         self.progress.configure(value=0, maximum=100)
         self.progress.pack(side="right", padx=(SM, SM))
         self.cancel_btn.pack(side="right", padx=(SM, 0))
@@ -678,20 +702,15 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.progress.configure(value=min(100.0, done / self._batch_total * 100))
         elif isinstance(event, ItemFinished):
             self._batch_done_bytes += event.job.total_bytes
-            r = event.result
-            tag = {"ok": "ok", "failed": "failed"}.get(r.status.value, "skipped")
-            self.results.insert(
-                "", "end", text=f"  {event.job.src.name}  ->  {event.job.dst.name}",
-                values=(r.status.value, r.message), tags=(tag,),
-            )
+            name = f"{event.job.src.name}  ->  {event.job.dst.name}"
+            self._report(name, event.result.status, event.result.message)
         elif isinstance(event, BatchFinished):
             self._finish_batch(event.summary)
 
     def _finish_batch(self, summary) -> None:
         self.progress.pack_forget()
         self.cancel_btn.pack_forget()
-        for skip in summary.skipped:
-            self.results.insert("", "end", text=f"  {skip.path.name}", values=("skipped", skip.reason), tags=("skipped",))
+        self._report_skipped(summary.skipped)
         msg = f"{summary.ok_count} done, {summary.failed_count} failed, {summary.skipped_count} skipped"
         self.status_var.set(msg)
         kind = "success" if summary.success and not summary.skipped else ("error" if summary.failed_count else "warning")
@@ -701,27 +720,41 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self._passphrase_proven = True
         if any(r.wrong_credential for r in tried):
             self._passphrase_cache = None
-            self.cred_status.configure(text="Not set", foreground="")
+            self._show_passphrase_state()
         self.staged.clear()
         self.runner = None
         self.refresh()
 
+    def _report(self, name: str, status: ItemStatus, reason: str) -> None:
+        """Add a line to the results, and keep it for a window that is made again."""
+
+        self._outcomes.append((name, status, reason))
+        self._show_outcome(name, status, reason)
+
+    def _report_skipped(self, skipped) -> None:
+        for skip in skipped:
+            self._report(skip.path.name, ItemStatus.SKIPPED, skip.reason)
+
+    def _show_outcome(self, name: str, status: ItemStatus, reason: str) -> None:
+        tag = status.value if status in (ItemStatus.OK, ItemStatus.FAILED) else "skipped"
+        self.results.insert(
+            "", "end", text=f"  {name}", values=(status.value, reason), tags=(tag,)
+        )
+
+    def _clear_results(self) -> None:
+        """Empty the list of results for a new run, and bring it into view."""
+
+        self._outcomes.clear()
+        self.results.delete(*self.results.get_children())
+        if not self._results_visible:
+            self._toggle_results()
+
     def _toggle_results(self) -> None:
-        self._results_visible = not getattr(self, "_results_visible", True)
+        self._results_visible = not self._results_visible
         if self._results_visible:
             self.results_wrap.grid()
         else:
             self.results_wrap.grid_remove()
-
-    def _show_results_panel(self) -> None:
-        if not getattr(self, "_results_visible", False):
-            self._toggle_results()
-
-    def _show_results(self, results, skipped) -> None:
-        self.results.delete(*self.results.get_children())
-        self._show_results_panel()
-        for skip in skipped:
-            self.results.insert("", "end", text=f"  {skip.path.name}", values=("skipped", skip.reason), tags=("skipped",))
 
     def generate_key(self) -> None:
         ref = dialogs.generate_key_dialog(self, self.theme, self.workspace_dir)
@@ -859,16 +892,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.toast.show(str(exc), "error")
 
     def toggle_mode(self) -> None:
+        if self._busy():
+            return
         self.mode = "light" if self.mode == "dark" else "dark"
         self.theme = make_theme(self, self.mode)
         self.theme.apply(self)
-        for tree, tags in (
-            (self.tree, (("plaintext", "plain"), ("encrypted", "encrypted"), ("keyfile", "key"), ("folder", "muted"), ("staged", "accent"), ("bad", "danger"))),
-            (self.results, (("ok", "success"), ("failed", "danger"), ("skipped", "muted"))),
-        ):
-            for tag, color in tags:
-                tree.tag_configure(tag, foreground=self.theme.c(color))
-        self._populate()
+        self._build()
 
     def _on_close(self) -> None:
         """Close the window, after a running batch has removed its unfinished file.
