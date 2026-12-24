@@ -374,9 +374,10 @@ ruff check .
 
 The same commands apply on every platform; on Linux run them inside the
 virtual environment from [Installation](#installation). CI runs the suite on
-Ubuntu, Windows and macOS with Python 3.11 and 3.15, the oldest and the newest
-supported version. The GUI tests build a real window and skip themselves when no
-display is available, so the rest of the suite runs headless.
+Ubuntu and Windows, and for a pull request also on macOS, with Python 3.11 and
+3.15, the oldest and the newest supported version. The GUI tests build a real
+window and skip themselves when no display is available, so the rest of the suite
+runs headless.
 
 The suite covers both formats (round trips, tamper / truncation / reorder
 detection, wrong credentials, and the official test files of the age format),
