@@ -12,14 +12,14 @@ Authenticated file encryption with a desktop GUI and a command-line interface.
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-MemoCypher encrypts a file, or packs a whole folder into one encrypted zip. A
-passphrase writes the [age format](https://age-encryption.org/v1), whose
-specification is public, so other programs can open the file as well. A 256-bit
-key file, which carries a stable key id, writes the `.mcz` container of
-MemoCypher itself. Both formats seal the content in segments, so files of any
-size are processed with constant memory and any truncation, reordering or
+MemoCypher encrypts a file, or packs a whole folder into one encrypted zip, with
+a passphrase or a key file. The result is in the
+[age format](https://age-encryption.org/v1), whose specification is public, so
+other programs can open it as well. The content is sealed in segments, so files
+of any size are processed with constant memory and any truncation, reordering or
 modification of the ciphertext is detected: the output file appears only after
-the last segment has been verified.
+the last segment has been verified. The `.mcz` containers and key files of
+version 1.0.0 still work.
 
 ## Requirements
 
@@ -108,11 +108,11 @@ Keyboard: `Ctrl+O` open workspace, `Ctrl+I` add files, `F5` refresh,
 ```
 memocypher keygen -o family.mckey --label "family photos"
 memocypher encrypt ./report.pdf --keyfile family.mckey
-memocypher encrypt ./project --keyfile family.mckey          # -> project.zip.mcz
+memocypher encrypt ./project --keyfile family.mckey          # -> project.zip.age
 memocypher encrypt ./documents -r --keyfile family.mckey -o ./vault
 memocypher decrypt ./vault -r --keyfile family.mckey -o ./restored
-memocypher identify ./vault/*.mcz
-memocypher keyinfo ./vault/report.pdf.mcz
+memocypher identify ./vault/*.age
+memocypher keyinfo ./family.mckey
 memocypher scan ./vault --json
 ```
 
@@ -135,18 +135,17 @@ usage error.
 ## Workflows
 
 **Single file.** Encrypting `report.pdf` produces `report.pdf.age` beside it
-(or in `--out`), or `report.pdf.mcz` with a key file. Decrypting restores
-`report.pdf`; if that name is taken, `rename` writes `report (2).pdf` instead of
-overwriting. The format is recognised by the content of a file, not by its name.
+(or in `--out`). Decrypting restores `report.pdf`; if that name is taken,
+`rename` writes `report (2).pdf` instead of overwriting.
 
 **Whole folder as one archive.** Selecting a folder in the GUI, or passing a
 directory to `memocypher encrypt` without `-r`, packs the tree into a single
-`.zip.age` or `.zip.mcz`. The zip is encrypted while it is being written, so no
-readable copy of the folder reaches the disk. Decrypting yields the `.zip`,
-which you then extract. If any file or subfolder cannot be read, no archive is
-written. A whole drive is the exception, because it holds folders reserved for
-the system: what cannot be read there is reported as skipped. Links to other
-folders, on Windows also junctions, are not followed but reported as skipped.
+`.zip.age`. The zip is encrypted while it is being written, so no readable copy
+of the folder reaches the disk. Decrypting yields the `.zip`, which you then
+extract. If any file or subfolder cannot be read, no archive is written. A
+whole drive is the exception, because it holds folders reserved for the system:
+what cannot be read there is reported as skipped. Links to other folders, on
+Windows also junctions, are not followed but reported as skipped.
 
 **Every file in a folder separately.** `memocypher encrypt DIR -r` walks the
 tree and encrypts each file separately, except containers (`.age`, `.mcz`,
@@ -164,12 +163,19 @@ stop the rest, and every outcome is reported. A long run can be cancelled;
 work already completed is kept and the unfinished file is removed. Closing the
 window during a run cancels it the same way.
 
-**Identifying keys.** A key-file container records the key id in its header.
-`memocypher identify` and the GUI's Identify action match containers to
-`.mckey` files, so you do not have to guess which key opens which file. They
-search the current directory (in the GUI, the workspace) with its subfolders,
-and the files directly in your home directory and in `~/.memocypher/keys`. On
-the command line, `--keys DIR` adds more folders.
+**Identifying keys.** `memocypher identify` and the GUI's Identify action find
+the `.mckey` file that opens a container, so you do not have to guess. An `.age`
+file does not name its key, so they try each key file on it; a `.mcz` container
+records the key id in its header. They search the current directory (in the GUI,
+the workspace) with its subfolders, and the files directly in your home
+directory and in `~/.memocypher/keys`. On the command line, `--keys DIR` adds
+more folders.
+
+**Files and keys of version 1.0.0.** `.mcz` containers open as before, with
+their passphrase or key file. The format is recognised by the content of a file,
+not by its name. The key files of that version hold a kind of key that has no
+place in an `.age` file, so what they encrypt is still a `.mcz` container.
+Generate a new key file to write `.age`.
 
 **Legacy `.enc` files.** Whole-file Fernet containers from the predecessor
 tool are read with `memocypher decrypt secret.txt.enc --legacy-key
@@ -184,12 +190,12 @@ cryptographic core and the interfaces.
 ```
 memocypher/
   stream.py     Cut a file into sealed segments and put it together again.
-  agefile.py    The age format: header, passphrase and key types.
+  agefile.py    The age format: header, passphrase and key types, segments.
   crypto.py     The .mcz format, AES-256-GCM-HKDF STREAM, scrypt, key ids,
                 credentials, legacy Fernet reader. No filesystem or UI code.
   containers.py Recognise the format of a file, encrypt and decrypt files.
   archive.py    Deflate a directory tree into one zip for archive encryption.
-  keys.py       .mckey format, key generation, KeyStore discovery and matching.
+  keys.py       Key files: formats, generation, KeyStore discovery and matching.
   fsops.py      Atomic writes, collision policies, output naming, path checks.
   scanner.py    Scan a workspace into folder / plaintext / encrypted / key rows.
   batch.py      Plan jobs with collisions resolved up front, then run them with
@@ -201,12 +207,22 @@ memocypher/
 ### File formats
 
 `.age` files follow the [specification](https://age-encryption.org/v1) of the
-format. The original program opens them with `age -d report.pdf.age`, and
-MemoCypher opens what other programs encrypted with a passphrase, but not the
-variant that is stored as text (armor). The passphrase is used in Unicode NFC
-form encoded as UTF-8.
+format. The original program opens them with `age -d report.pdf.age`, or
+`age -d -i family.mckey report.pdf.age` if a key file was used, which takes
+version 1.3.0 or newer. MemoCypher in turn opens what other programs encrypted
+with a passphrase, or for the public key in a key file, but not the variant that
+is stored as text (armor). The passphrase is used in Unicode NFC form encoded as
+UTF-8.
 
-`.mcz` containers have a format of their own, `memocypher/1`:
+A `.mckey` file is an identity file of the age format, a short text with the
+creation date, the label, the public key and the secret key. The key is of the
+type `mlkem768x25519`: ML-KEM-768 combined with X25519, so that a file stays
+closed even if a quantum computer breaks X25519 one day. Key files that other
+programs made are accepted under any name if they hold one key, of this type or
+of the type X25519.
+
+The `.mcz` containers of version 1.0.0 have a format of their own,
+`memocypher/1`. `--format mcz` still writes it with a passphrase:
 
 ```
 magic        8 bytes   "MCYPHER1"
@@ -253,11 +269,13 @@ What it deliberately does not claim:
   segment to it once verified, and deletes it if a later segment is damaged.
 - **No in-memory key protection.** Python cannot reliably zero secrets in
   memory, so no such guarantee is made.
-- **Metadata is not hidden.** A container reveals its size, its format, whether
-  it uses a passphrase or a key file, and, in key-file mode, the key id. `.mcz`
-  containers encrypted with a passphrase in the same run share a salt, which
-  shows that they belong together. Original file names are not stored in the
-  container.
+- **Metadata is not hidden.** A container reveals its size, its format and
+  whether it uses a passphrase or a key file. A `.mcz` container also reveals the
+  key id in key-file mode, and those encrypted with a passphrase in the same run
+  share a salt, which shows that they belong together. Original file names are
+  not stored in the container.
+- **No proof of the sender.** Whoever has the public key of a key file can
+  encrypt a file for it. That a file opens says nothing about who made it.
 - **Not transport security.** It protects files at rest, not data in transit.
 
 Key management:

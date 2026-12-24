@@ -55,7 +55,7 @@ def test_encrypt_decrypt_directory_roundtrip_keyfile(tmp_path, capsys):
     rc = cli.main(["encrypt", str(src), "-r", "--keyfile", str(keypath), "-o", str(enc)])
     assert rc == 0
     assert _files(enc) == [
-        "nested/deep/three.md.mcz", "nested/one.txt.mcz", "one.txt.mcz", "two.bin.mcz"
+        "nested/deep/three.md.age", "nested/one.txt.age", "one.txt.age", "two.bin.age"
     ]
 
     dec = tmp_path / "dec"
@@ -73,7 +73,7 @@ def test_overlapping_inputs_are_processed_once(tmp_path, keyfile, monkeypatch):
     paths = [str(src), str(src / "nested" / "one.txt"), "src/nested/../nested/one.txt"]
     enc = tmp_path / "enc"
     assert cli.main(["encrypt", *paths, "-r", "--keyfile", keyfile, "-o", str(enc)]) == 0
-    assert _files(enc) == ["nested/one.txt.mcz"]
+    assert _files(enc) == ["nested/one.txt.age"]
 
 
 def test_encrypt_directory_without_recursive_makes_one_archive(tmp_path, capsys):
@@ -89,7 +89,7 @@ def test_encrypt_directory_without_recursive_makes_one_archive(tmp_path, capsys)
     capsys.readouterr()
 
     assert cli.main(["encrypt", str(src), "--keyfile", str(keypath), "-o", str(tmp_path / "e")]) == 0
-    container = tmp_path / "e" / "album.zip.mcz"
+    container = tmp_path / "e" / "album.zip.age"
     assert container.is_file()
 
     dec = tmp_path / "d"
@@ -111,7 +111,7 @@ def test_recursive_run_reports_what_it_could_not_reach(
     lock_folder(src / "private")
 
     assert cli.main(["encrypt", str(src), "-r", "--keyfile", keyfile]) == 1
-    assert (src / "one.txt.mcz").is_file()
+    assert (src / "one.txt.age").is_file()
     err = capsys.readouterr().err
     assert "left out private: Permission denied" in err
     assert "left out elsewhere: link to a folder" in err
@@ -139,7 +139,7 @@ def test_recursive_run_reports_the_files_it_skips_by_name(tmp_path, keyfile, cap
 
     for _ in range(2):
         assert left_out() == ["middle.age", "talk.key", "voice.enc"]
-    everything = ["a.txt.mcz", "middle.age", "own.mckey", "talk.key", "voice.enc"]
+    everything = ["a.txt.age", "middle.age", "own.mckey", "talk.key", "voice.enc"]
     assert left_out("-o", str(src / "vault")) == everything
     assert left_out("-o", str(src / "vault")) == everything
 
@@ -148,7 +148,7 @@ def test_input_in_a_closed_folder_does_not_stop_the_run(tmp_path, keyfile, capsy
     (tmp_path / "good.txt").write_text("x")
     paths = [str(unsearchable / "a.txt"), str(tmp_path / "good.txt")]
     assert cli.main(["encrypt", *paths, "--keyfile", keyfile]) == 1
-    assert (tmp_path / "good.txt.mcz").is_file()
+    assert (tmp_path / "good.txt.age").is_file()
     assert "a.txt  does not exist or cannot be accessed" in capsys.readouterr().err
 
 
@@ -156,7 +156,7 @@ def test_missing_input_is_reported_and_exits_1(tmp_path, keyfile, capsys):
     (tmp_path / "here.txt").write_text("x")
     paths = [str(tmp_path / "here.txt"), str(tmp_path / "missing.txt")]
     assert cli.main(["encrypt", *paths, "--keyfile", keyfile]) == 1
-    assert (tmp_path / "here.txt.mcz").is_file()
+    assert (tmp_path / "here.txt.age").is_file()
     assert "missing.txt  does not exist" in capsys.readouterr().err
     assert cli.main(["encrypt", paths[1], "--keyfile", keyfile]) == 2
 
@@ -173,13 +173,17 @@ def test_passphrase_file_roundtrip(tmp_path, passfile, fast_scrypt, option, suff
     assert (tmp_path / "d" / "secret.txt").read_text() == "top secret"
 
 
-def test_format_that_the_key_file_cannot_write_is_a_usage_error(tmp_path, keyfile, capsys):
+def test_a_key_file_decides_the_format(tmp_path, keyfile, v1_keyfile, capsys):
     data = tmp_path / "secret.txt"
     data.write_text("top secret")
-    assert cli.main(["encrypt", str(data), "--keyfile", keyfile, "--format", "age"]) == 2
-    assert "k.mckey can only write .mcz files" in capsys.readouterr().err
-    assert _files(tmp_path) == ["k.mckey", "secret.txt"]
-    assert cli.main(["encrypt", str(data), "--keyfile", keyfile, "--format", "mcz"]) == 0
+    for path, own, other in ((keyfile, "age", "mcz"), (str(v1_keyfile), "mcz", "age")):
+        command = ["encrypt", str(data), "--keyfile", path]
+        assert cli.main([*command, "--format", other]) == 2
+        assert f"can only write .{own} files" in capsys.readouterr().err
+        for option in ([], ["--format", own]):
+            assert cli.main([*command, *option, "--on-collision", "overwrite"]) == 0
+            assert not (tmp_path / f"secret.txt.{other}").exists()
+        (tmp_path / f"secret.txt.{own}").unlink()
 
 
 def test_age_file_is_described_without_a_key_id(tmp_path, passfile, fast_scrypt, capsys):
@@ -256,17 +260,19 @@ def test_collision_default_is_error_exit_1(tmp_path, capsys):
     assert "exists" in capsys.readouterr().err
 
 
-def test_identify_points_at_matching_key(tmp_path, capsys, monkeypatch):
+def test_identify_points_at_matching_key(tmp_path, capsys, monkeypatch, keyfile, v1_keyfile):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "doc.txt").write_text("content")
-    cli.main(["keygen", "-o", "k.mckey"])
-    cli.main(["encrypt", "doc.txt", "--keyfile", "k.mckey"])
-    capsys.readouterr()
+    cli.main(["keygen", "-o", "other.mckey"])
+    for path, container in ((keyfile, "doc.txt.age"), (str(v1_keyfile), "doc.txt.mcz")):
+        cli.main(["encrypt", "doc.txt", "--keyfile", path])
+        capsys.readouterr()
 
-    assert cli.main(["identify", "doc.txt.mcz"]) == 0
-    out = capsys.readouterr().out
-    assert "keyfile" in out
-    assert "k.mckey" in out
+        assert cli.main(["identify", container]) == 0
+        out = capsys.readouterr().out
+        assert "keyfile" in out
+        assert Path(path).name in out
+        assert out.count(".mckey") == 1
 
 
 @pytest.mark.parametrize("folder", [".", ".memocypher/keys"])
@@ -280,7 +286,7 @@ def test_identify_searches_the_home_folder(tmp_path, capsys, monkeypatch, folder
     cli.main(["encrypt", "doc.txt", "--keyfile", str(ref.path)])
     capsys.readouterr()
 
-    assert cli.main(["identify", "doc.txt.mcz"]) == 0
+    assert cli.main(["identify", "doc.txt.age"]) == 0
     assert str(ref.path) in capsys.readouterr().out
 
 
@@ -294,7 +300,7 @@ def test_scan_json(tmp_path, capsys, monkeypatch):
     assert cli.main(["scan", str(tmp_path), "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["root"] == str(tmp_path)
-    assert any(e["path"].endswith("a.txt.mcz") for e in payload["encrypted"])
+    assert any(e["path"].endswith("a.txt.age") for e in payload["encrypted"])
 
 
 def test_interactive_passphrase_prompt_roundtrip(tmp_path, monkeypatch, fast_scrypt):
@@ -339,7 +345,7 @@ def test_decrypt_wrong_keyfile_exit_1(tmp_path, capsys):
     cli.main(["encrypt", str(tmp_path / "x.txt"), "--keyfile", str(good), "-o", str(tmp_path / "e")])
     capsys.readouterr()
 
-    container = next((tmp_path / "e").glob("*.mcz"))
+    container = next((tmp_path / "e").glob("*.age"))
     rc = cli.main(["decrypt", str(container), "--keyfile", str(bad), "-o", str(tmp_path / "d")])
     assert rc == 1
     assert not (tmp_path / "d" / "x.txt").exists()

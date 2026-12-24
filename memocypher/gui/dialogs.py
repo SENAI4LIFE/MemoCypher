@@ -271,7 +271,7 @@ def show_about(parent: tk.Misc, theme: Theme) -> None:
     messagebox.showinfo(
         "About MemoCypher",
         f"MemoCypher {__version__}\n\n"
-        "Authenticated file encryption using AES-256-GCM in a streaming\n"
-        "construction, with scrypt passphrases or 256-bit key files.",
+        "Encrypts files and folders in the age format, with a passphrase\n"
+        "or a key file. Opens the .mcz containers of earlier versions too.",
         parent=parent,
     )

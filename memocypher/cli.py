@@ -36,7 +36,6 @@ from .crypto import (
     ContainerFormat,
     ContainerHeader,
     Credential,
-    KeyFileCredential,
     PassphraseCredential,
     format_key_id,
 )
@@ -45,7 +44,7 @@ from .keys import (
     KeyStore,
     default_key_roots,
     generate_keyfile,
-    load_key_bytes,
+    load_credential,
     read_key_ref,
 )
 
@@ -179,7 +178,7 @@ def _resolve_credential(args, *, confirm: bool) -> Credential:
     wanted = getattr(args, "format", None)
     if getattr(args, "keyfile", None):
         try:
-            key = KeyFileCredential(load_key_bytes(args.keyfile), source=args.keyfile)
+            key = load_credential(args.keyfile)
         except KeyFileError as exc:
             raise SystemExitCode(EXIT_USAGE, f"error: {exc}") from exc
         if wanted not in (None, key.container_format):
@@ -453,8 +452,7 @@ def _cmd_identify(args) -> int:
                 entry["type"] = "memocypher" if isinstance(header, ContainerHeader) else "age"
                 entry["cred"] = header.cred
                 entry["key_id"] = header.key_id
-                matches = store.match(header.key_id) if header.key_id else []
-                entry["matches"] = [str(r.path) for r in matches]
+                entry["matches"] = [str(r.path) for r in store.match(header)]
             except MemocypherError as exc:
                 entry["error"] = str(exc)
         report.append(entry)

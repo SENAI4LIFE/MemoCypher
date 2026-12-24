@@ -11,13 +11,19 @@ from pathlib import Path
 from . import fsops
 from .containers import Header, read_header
 from .errors import MemocypherError
-from .keys import KeyRef, KeyStore
+from .keys import KeyRef, KeyStore, read_key_ref
 
 _DEFAULT_MAX_ENTRIES = 20_000
 
 
 @dataclass(frozen=True)
 class FileEntry:
+    """One row of the listing.
+
+    ``keys`` holds the key files found that open the container. For a key file
+    it holds that file.
+    """
+
     path: Path
     size: int
     modified: float
@@ -25,6 +31,7 @@ class FileEntry:
     container: Header | None = None
     container_error: str = ""
     child_count: int = 0
+    keys: tuple[KeyRef, ...] = ()
 
     @property
     def name(self) -> str:
@@ -52,7 +59,10 @@ class FileEntry:
 
     @property
     def key_id(self) -> str | None:
-        return self.container.key_id if self.container else None
+        """The key id in the header, or else that of the key file that fits."""
+
+        stated = self.container.key_id if self.container else None
+        return stated or next((ref.key_id for ref in self.keys), None)
 
 
 @dataclass
@@ -64,11 +74,6 @@ class Workspace:
     folders: list[FileEntry] = field(default_factory=list)
     key_refs: list[KeyRef] = field(default_factory=list)
     truncated: bool = False
-
-    def key_ref_for(self, entry: FileEntry) -> list[KeyRef]:
-        if entry.kind != "encrypted" or not entry.key_id:
-            return []
-        return [r for r in self.key_refs if r.key_id == entry.key_id]
 
     def filter(self, query: str) -> Workspace:
         q = query.strip().lower()
@@ -106,7 +111,12 @@ def scan(
     except OSError as exc:
         raise MemocypherError(f"Directory is not readable: {exc}") from exc
 
-    ws = Workspace(root=root)
+    store = KeyStore()
+    store.add_root(root, recursive=recursive)
+    for extra in key_search_roots:
+        store.add_root(extra, recursive=False)
+    ws = Workspace(root=root, key_refs=store.scan())
+    known = {ref.path: ref for ref in ws.key_refs}
     count = 0
 
     for child in children:
@@ -129,8 +139,9 @@ def scan(
         except OSError:
             continue
         if fsops.is_keyfile_name(path):
+            ref = known.get(path) or read_key_ref(path)
             ws.keyfiles.append(
-                FileEntry(path, stat.st_size, stat.st_mtime, "keyfile")
+                FileEntry(path, stat.st_size, stat.st_mtime, "keyfile", keys=(ref,))
             )
         elif fsops.is_container_name(path):
             header: Header | None = None
@@ -147,18 +158,13 @@ def scan(
                     "encrypted",
                     container=header,
                     container_error=err,
+                    keys=tuple(store.match(header)) if header else (),
                 )
             )
         else:
             ws.plaintext.append(
                 FileEntry(path, stat.st_size, stat.st_mtime, "plaintext")
             )
-
-    store = KeyStore()
-    store.add_root(root, recursive=recursive)
-    for extra in key_search_roots:
-        store.add_root(extra, recursive=False)
-    ws.key_refs = store.scan()
     return ws
 
 

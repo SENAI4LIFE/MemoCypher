@@ -42,14 +42,23 @@ def test_encrypted_entry_exposes_key_id(sample_tree, keyfile_credential):
     assert entry.key_id == keyfile_credential.key_id
 
 
-def test_key_ref_for_links_entry_to_keyfile(sample_tree):
-    ref = keys.generate_keyfile(sample_tree / "fam")
-    cred = keys.load_credential(ref.path)
-    containers.encrypt_file(sample_tree / "notes.txt", sample_tree / "notes.txt.mcz", cred)
+def test_entries_know_the_key_files_that_open_them(sample_tree, keyfile_credential):
+    kept_apart = sample_tree / ".git"
+    refs = [keys.generate_keyfile(folder / "fam") for folder in (sample_tree, kept_apart)]
+    sealed = {
+        "fam.age": refs[0].credential, "lost.mcz": keyfile_credential, "apart.age": refs[1].credential
+    }
+    for name, credential in sealed.items():
+        containers.encrypt_file(sample_tree / "notes.txt", sample_tree / name, credential)
+
     ws = scanner.scan(sample_tree)
-    entry = next(e for e in ws.encrypted if e.name == "notes.txt.mcz")
-    linked = ws.key_ref_for(entry)
-    assert [r.path for r in linked] == [ref.path]
+    assert {e.name: e.keys for e in ws.encrypted} == {
+        "fam.age": (refs[0],), "lost.mcz": (), "apart.age": ()
+    }
+    assert {e.name: e.key_id for e in ws.encrypted} == {
+        "fam.age": refs[0].key_id, "lost.mcz": keyfile_credential.key_id, "apart.age": None
+    }
+    assert {e.path: e.keys for e in ws.keyfiles} == {ref.path: (ref,) for ref in refs}
 
 
 def test_filter(sample_tree):

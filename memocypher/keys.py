@@ -1,6 +1,19 @@
-"""Key file format, key generation and key discovery.
+"""Key files: how to read, make and find them.
 
-A MemoCypher key file (``.mckey``) is small, UTF-8 and human-inspectable::
+A key file (``.mckey``) is an identity file of the age format, so the original
+age program can use it as well::
+
+    # created: 2026-12-24T20:41:00Z
+    # label: family photos
+    # public key: age1pq1...
+    AGE-SECRET-KEY-PQ-1...
+
+The key is of the hybrid type, which is meant to resist quantum computers. A
+file that another program made is accepted too, whatever its name, as long as
+it holds one key.
+
+The key files of version 1.0.0 hold a symmetric key, which works with ``.mcz``
+containers only. They can still be read::
 
     memocypher-key/1
     id: 131c2d63fb4ed5f1
@@ -8,46 +21,49 @@ A MemoCypher key file (``.mckey``) is small, UTF-8 and human-inspectable::
     created: 2026-08-26T09:41:00Z
     label: family photos
 
-The ``id`` is a fingerprint of the key bytes. It is written into every
-container that key encrypts, so :class:`KeyStore` can point you straight at the
-right key file instead of making you guess.
+A key id is a fingerprint of the key. A ``.mcz`` container names the id of its
+key. An ``.age`` file names none, so :class:`KeyStore` tries the keys on it.
 """
 
 from __future__ import annotations
 
 import base64
-import binascii
+import contextlib
 import datetime as _dt
 import os
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import fsops
-from .crypto import KeyFileCredential, key_fingerprint
+from .agefile import HybridKey, parse_secret_key
+from .containers import Header
+from .crypto import AgeKeyCredential, KeyFileCredential
 from .errors import KeyFileError
 
-_MAGIC_LINE = "memocypher-key/1"
+_V1_START = "memocypher-key/"
+_SECRET_START = "AGE-"
 _KEY_BYTES = 32
-
-
-def _b64u_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def _b64u_decode(text: str) -> bytes:
-    pad = "=" * (-len(text) % 4)
-    return base64.urlsafe_b64decode(text + pad)
 
 
 @dataclass(frozen=True)
 class KeyRef:
+    """What is known about a key file.
+
+    Attributes:
+        kind: ``age``, ``memocypher`` (version 1.0.0), ``legacy-fernet`` or ``unknown``.
+        credential: the key, except in a legacy file and in one with an ``error``.
+    """
+
     path: Path
     key_id: str | None
     label: str = ""
     created: str = ""
-    kind: str = "memocypher"
+    kind: str = "age"
     error: str = ""
+    credential: AgeKeyCredential | KeyFileCredential | None = field(
+        default=None, repr=False, compare=False
+    )
 
     @property
     def ok(self) -> bool:
@@ -57,116 +73,112 @@ class KeyRef:
     def display_name(self) -> str:
         return self.label or self.path.name
 
-
-def generate_key_bytes() -> bytes:
-    return os.urandom(_KEY_BYTES)
-
-
-def write_keyfile(
-    path: Path,
-    key_bytes: bytes,
-    *,
-    label: str = "",
-    overwrite: bool = False,
-) -> KeyRef:
-    """Write ``key_bytes`` to ``path`` as a ``.mckey`` file (mode 0600 on POSIX)."""
-
-    if len(key_bytes) != _KEY_BYTES:
-        raise KeyFileError(f"Key must be {_KEY_BYTES} bytes, got {len(key_bytes)}.")
-    path = Path(path)
-    if path.suffix != fsops.KEYFILE_SUFFIX:
-        path = path.with_name(path.name + fsops.KEYFILE_SUFFIX)
-    created = _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat().replace(
-        "+00:00", "Z"
-    )
-    key_id = key_fingerprint(key_bytes)
-    lines = [
-        _MAGIC_LINE,
-        f"id: {key_id}",
-        f"key: {_b64u_encode(key_bytes)}",
-        f"created: {created}",
-    ]
-    if label:
-        lines.append(f"label: {label}")
-    body = ("\n".join(lines) + "\n").encode("utf-8")
-    with fsops.atomic_writer(path, mode=0o600, overwrite=overwrite) as fh:
-        fh.write(body)
-    return KeyRef(path=path, key_id=key_id, label=label, created=created)
+    def opens(self, header: Header) -> bool:
+        return self.credential is not None and self.credential.opens(header)
 
 
 def generate_keyfile(path: Path, *, label: str = "", overwrite: bool = False) -> KeyRef:
-    return write_keyfile(path, generate_key_bytes(), label=label, overwrite=overwrite)
-
-
-def _parse_keyfile_text(text: str) -> dict:
-    fields: dict[str, str] = {}
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if not lines or not lines[0].startswith("memocypher-key/"):
-        raise KeyFileError("Missing 'memocypher-key/1' header line.")
-    for line in lines[1:]:
-        key, sep, value = line.partition(":")
-        if sep:
-            fields[key.strip().lower()] = value.strip()
-    if "key" not in fields:
-        raise KeyFileError("No 'key:' line found.")
-    return fields
-
-
-def load_key_bytes(path: Path) -> bytes:
-    """Read and validate the 32-byte key from a ``.mckey`` file."""
+    """Write a new key to ``path``, with ``.mckey`` at its end (mode 0600 on POSIX)."""
 
     path = Path(path)
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise KeyFileError(f"Cannot read key file: {exc}") from exc
-    fields = _parse_keyfile_text(text)
-    try:
-        key_bytes = _b64u_decode(fields["key"])
-    except (ValueError, binascii.Error) as exc:
-        raise KeyFileError("The 'key:' value is not valid base64.") from exc
-    if len(key_bytes) != _KEY_BYTES:
-        raise KeyFileError(f"Key must decode to {_KEY_BYTES} bytes, got {len(key_bytes)}.")
-    stated = fields.get("id")
-    actual = key_fingerprint(key_bytes)
-    if stated and stated.lower() != actual:
-        raise KeyFileError(
-            f"Key file is inconsistent: states id {stated} but the key fingerprints to {actual}."
-        )
-    return key_bytes
+    if path.suffix.lower() != fsops.KEYFILE_SUFFIX:
+        path = path.with_name(path.name + fsops.KEYFILE_SUFFIX)
+    key = HybridKey.generate()
+    created = _dt.datetime.now(_dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    label = " ".join(label.split())
+    lines = [
+        f"# created: {created}",
+        *([f"# label: {label}"] if label else []),
+        f"# public key: {key.public_text}",
+        key.secret_text,
+        "",
+    ]
+    with fsops.atomic_writer(path, mode=0o600, overwrite=overwrite) as fh:
+        fh.write("\n".join(lines).encode("utf-8"))
+    credential = AgeKeyCredential(key, source=path)
+    return KeyRef(path, credential.key_id, label=label, created=created, credential=credential)
 
 
-def load_credential(path: Path) -> KeyFileCredential:
-    return KeyFileCredential(load_key_bytes(path), source=Path(path))
+def load_credential(path: Path) -> AgeKeyCredential | KeyFileCredential:
+    """The key in a key file of either kind. The content decides, not the name."""
+
+    return _read(Path(path)).credential
 
 
 def read_key_ref(path: Path) -> KeyRef:
     """Metadata for a key file; never raises, records the problem in ``error``."""
 
     path = Path(path)
-    name = path.name.lower()
-    if name.endswith(fsops.KEYFILE_SUFFIX):
-        try:
-            text = path.read_text(encoding="utf-8-sig")
-            fields = _parse_keyfile_text(text)
-            key_bytes = _b64u_decode(fields["key"])
-            key_id = key_fingerprint(key_bytes)
-            if fields.get("id") and fields["id"].lower() != key_id:
-                return KeyRef(path, key_id, error="stated id does not match key")
-            return KeyRef(
-                path,
-                key_id,
-                label=fields.get("label", ""),
-                created=fields.get("created", ""),
-            )
-        except (OSError, KeyFileError, ValueError) as exc:
-            return KeyRef(path, None, error=str(exc))
     try:
-        raw = path.read_bytes().strip()
-        base64.urlsafe_b64decode(raw)
-        return KeyRef(path, None, kind="legacy-fernet")
-    except (OSError, ValueError) as exc:
-        return KeyRef(path, None, kind="legacy-fernet", error=str(exc))
+        return _read(path)
+    except KeyFileError as exc:
+        error = str(exc)
+    with contextlib.suppress(OSError, ValueError):
+        if len(base64.urlsafe_b64decode(path.read_bytes().strip())) == _KEY_BYTES:
+            return KeyRef(path, None, kind="legacy-fernet")
+    return KeyRef(path, None, kind="unknown", error=error)
+
+
+def _read(path: Path) -> KeyRef:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise KeyFileError(f"Cannot read key file: {exc}") from exc
+    lines = [line.strip() for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    if lines and lines[0].startswith(_V1_START):
+        return _parse_v1(path, lines[1:])
+
+    secrets = [line for line in lines if line.startswith(_SECRET_START)]
+    if len(secrets) != 1:
+        problem = "holds several keys; only one is expected" if secrets else "holds no key"
+        raise KeyFileError(f"The file {problem}.")
+    try:
+        credential = AgeKeyCredential(parse_secret_key(secrets[0]), source=path)
+    except ValueError as exc:
+        raise KeyFileError(str(exc)) from exc
+    notes = _fields(line[1:] for line in lines if line.startswith("#"))
+    return KeyRef(
+        path,
+        credential.key_id,
+        label=notes.get("label", ""),
+        created=notes.get("created", ""),
+        credential=credential,
+    )
+
+
+def _parse_v1(path: Path, lines: list[str]) -> KeyRef:
+    fields = _fields(lines)
+    if "key" not in fields:
+        raise KeyFileError("No 'key:' line found.")
+    try:
+        key_bytes = base64.urlsafe_b64decode(fields["key"] + "=" * (-len(fields["key"]) % 4))
+    except ValueError as exc:
+        raise KeyFileError("The 'key:' value is not valid base64.") from exc
+    if len(key_bytes) != _KEY_BYTES:
+        raise KeyFileError(f"Key must decode to {_KEY_BYTES} bytes, got {len(key_bytes)}.")
+    credential = KeyFileCredential(key_bytes, source=path)
+    stated = fields.get("id", "").lower()
+    if stated and stated != credential.key_id:
+        raise KeyFileError(
+            f"Key file is inconsistent: states id {stated} "
+            f"but the key fingerprints to {credential.key_id}."
+        )
+    return KeyRef(
+        path,
+        credential.key_id,
+        label=fields.get("label", ""),
+        created=fields.get("created", ""),
+        kind="memocypher",
+        credential=credential,
+    )
+
+
+def _fields(lines: Iterable[str]) -> dict[str, str]:
+    """Collect the lines of the form ``name: value``."""
+
+    parts = (line.partition(":") for line in lines)
+    return {name.strip().lower(): value.strip() for name, colon, value in parts if colon}
 
 
 def load_legacy_fernet_key(path: Path) -> bytes:
@@ -228,12 +240,12 @@ class KeyStore:
                     continue
                 seen.add(resolved)
                 refs.append(read_key_ref(candidate))
-        refs.sort(key=lambda r: (r.kind != "memocypher", r.display_name.lower()))
+        refs.sort(key=lambda r: (r.credential is None, r.display_name.lower()))
         self._refs = refs
         return refs
 
     @staticmethod
-    def _iter(root: Path, recursive: bool):
+    def _iter(root: Path, recursive: bool) -> Iterator[Path]:
         if not recursive:
             try:
                 yield from root.iterdir()
@@ -254,5 +266,7 @@ class KeyStore:
                 else:
                     yield entry
 
-    def match(self, key_id: str) -> list[KeyRef]:
-        return [r for r in self._refs if r.key_id == key_id]
+    def match(self, header: Header) -> list[KeyRef]:
+        """The key files that open a container with this header."""
+
+        return [r for r in self._refs if r.opens(header)]

@@ -17,7 +17,7 @@ import pytest
 tk = pytest.importorskip("tkinter")
 ttk = pytest.importorskip("tkinter.ttk")
 
-from memocypher import containers, crypto, keys, stream  # noqa: E402
+from memocypher import agefile, containers, crypto, keys, stream  # noqa: E402
 from memocypher.gui import dialogs, icons  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
@@ -111,7 +111,7 @@ def test_gui_encrypt_then_decrypt_roundtrip(app, tmp_path):
     app.tree.selection_set(plain_rows)
     app.encrypt_selection()
     assert _pump(app, lambda: app.runner is None)
-    assert sorted(p.name for p in tmp_path.glob("*.mcz")) == ["one.txt.mcz", "two.bin.mcz"]
+    assert sorted(p.name for p in tmp_path.glob("*.age")) == ["one.txt.age", "two.bin.age"]
 
     app.refresh()
     enc_rows = [i for i in app.tree.get_children() if i.startswith("encrypted::")]
@@ -196,7 +196,7 @@ def test_gui_encrypt_folder_as_archive(app, tmp_path, monkeypatch):
     app.encrypt_selection()
     assert _pump(app, lambda: app.runner is None)
 
-    container = tmp_path / "proj.zip.mcz"
+    container = tmp_path / "proj.zip.age"
     assert container.is_file()
     assert not list(tmp_path.glob("*.zip"))
 
@@ -231,7 +231,7 @@ def held_run(app, tmp_path, monkeypatch):
     app.tree.selection_set(f"plaintext::{tmp_path / 'one.txt'}")
     app.encrypt_selection()
     runner = app.runner
-    assert _pump(app, lambda: list(tmp_path.glob(".one.txt.mcz.*.part")))
+    assert _pump(app, lambda: list(tmp_path.glob(".one.txt.age.*.part")))
     yield go_on
     go_on.set()
     runner.join(20)
@@ -288,6 +288,29 @@ def test_gui_lists_the_other_files_beside_a_damaged_container(app, tmp_path):
         app.tree.item(i, "text").strip(): app.tree.set(i, "detail") for i in app.tree.get_children()
     }
     assert details == {"budget.csv": "", "damaged.mcz": "unreadable"}
+
+
+def test_gui_shows_which_files_have_their_key_at_hand(app, tmp_path, monkeypatch):
+    note = tmp_path / "note.txt"
+    note.write_text("x")
+    ref = keys.generate_keyfile(tmp_path / "k", label="fam\u00edlia")
+    lost = crypto.AgeKeyCredential(agefile.HybridKey.generate())
+    containers.encrypt_file(note, tmp_path / "ready.age", ref.credential)
+    containers.encrypt_file(note, tmp_path / "lost.age", lost)
+    app.workspace_dir = tmp_path
+    app.refresh()
+    rows = {app.tree.item(i, "text").strip(): i for i in app.tree.get_children()}
+    assert {name: app.tree.set(i, "detail") for name, i in rows.items()} == {
+        "note.txt": "", "ready.age": "key ready", "lost.age": "key missing",
+        "k.mckey": f"fam\u00edlia ({ref.key_id[:8]})",
+    }
+
+    copied = []
+    monkeypatch.setattr(app, "clipboard_append", copied.append)
+    for name in ("ready.age", "k.mckey", "lost.age"):
+        app.tree.selection_set(rows[name])
+        app.copy_key_id()
+    assert copied == [ref.key_id] * 2
 
 
 def test_gui_search_and_filter(app, tmp_path):

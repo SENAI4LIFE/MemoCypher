@@ -44,13 +44,21 @@ def test_a_container_is_recognised_whatever_its_name(
     assert not (tmp_path / "no").exists()
 
 
-def test_a_version_1_key_file_cannot_open_an_age_file(
-    tmp_path, source, passphrase_credential, keyfile_credential
-):
-    sealed = tmp_path / "letter.txt.age"
-    containers.encrypt_file(source, sealed, passphrase_credential)
-    with pytest.raises(WrongCredentialError, match="only"):
-        containers.decrypt_file(sealed, tmp_path / "back", keyfile_credential)
+def test_each_kind_of_key_file_opens_its_own_format_only(tmp_path, source, keyfile_credential):
+    new, other = (crypto.AgeKeyCredential(agefile.HybridKey.generate()) for _ in range(2))
+    old = keyfile_credential
+    for name, credential in (("new", new), ("old", old)):
+        containers.encrypt_file(source, tmp_path / name, credential)
+        containers.decrypt_file(tmp_path / name, tmp_path / f"{name}.back", credential)
+        assert (tmp_path / f"{name}.back").read_bytes() == source.read_bytes()
+
+    key_id = crypto.format_key_id(old.key_id)
+    for name, credential, reason in (
+        ("new", other, "does not open"), ("new", old, "only"), ("old", new, key_id)
+    ):
+        with pytest.raises(WrongCredentialError, match=reason):
+            containers.decrypt_file(tmp_path / name, tmp_path / "back", credential)
+    assert not (tmp_path / "back").exists()
 
 
 @pytest.mark.parametrize("content", [b"", b"age", b"MCYPHER", b"age-encryption is easy"])

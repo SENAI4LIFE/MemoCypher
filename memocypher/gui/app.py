@@ -18,13 +18,13 @@ from ..batch import (
     ItemProgress,
     ItemStarted,
 )
-from ..crypto import Credential, KeyFileCredential, PassphraseCredential, format_key_id
+from ..crypto import Credential, PassphraseCredential, format_key_id
 from ..errors import KeyFileError, MemocypherError
 from ..fsops import CollisionPolicy, is_container_name, is_legacy_container_name
 from ..keys import (
     KeyStore,
     default_key_roots,
-    load_key_bytes,
+    load_credential,
     load_legacy_fernet_key,
     read_key_ref,
 )
@@ -423,16 +423,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 return "legacy"
             if entry.container.is_passphrase:
                 return "passphrase"
-            matches = self.workspace.key_ref_for(entry) if self.workspace else []
-            return "key ready" if matches else "key missing"
+            return "key ready" if entry.keys else "key missing"
         if kind == "keyfile":
-            ref = next(
-                (r for r in (self.workspace.key_refs if self.workspace else []) if r.path == entry.path),
-                None,
-            )
-            if ref and ref.error:
+            (ref,) = entry.keys
+            if ref.error:
                 return "invalid"
-            if ref and ref.key_id:
+            if ref.key_id:
                 short = ref.key_id[:8]
                 return f"{ref.label} ({short})" if ref.label else short
             return "legacy key"
@@ -514,7 +510,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 self.toast.show("Choose a key file first.", "error")
                 return None
             try:
-                return KeyFileCredential(load_key_bytes(Path(path)), source=Path(path))
+                return load_credential(Path(path))
             except KeyFileError as exc:
                 self.toast.show(str(exc), "error")
                 return None
@@ -765,11 +761,14 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             if entry.container.is_passphrase:
                 lines.append(f"{entry.name}: needs its passphrase")
                 continue
-            matches = store.match(entry.key_id or "")
+            matches = store.match(entry.container)
             if matches:
                 lines.append(f"{entry.name}: {', '.join(str(m.path) for m in matches)}")
+            elif entry.container.key_id:
+                wanted = format_key_id(entry.container.key_id)
+                lines.append(f"{entry.name}: no key file found for id {wanted}")
             else:
-                lines.append(f"{entry.name}: no key file found for id {format_key_id(entry.key_id)}")
+                lines.append(f"{entry.name}: no key file found that opens it")
         messagebox.showinfo("Identify key", "\n\n".join(lines), parent=self)
 
     def browse_files(self) -> None:

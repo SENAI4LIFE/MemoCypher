@@ -20,9 +20,11 @@ file, never altered data. :mod:`memocypher.containers` discards it.
 Two credential types feed the master key:
 
 * :class:`PassphraseCredential` - scrypt(passphrase, random salt).
-* :class:`KeyFileCredential`   - 32 raw bytes from a ``.mckey`` file.
+* :class:`KeyFileCredential`   - 32 raw bytes from a key file of version 1.0.0.
 
 A passphrase can write a file in the age format as well, and does so by default.
+:class:`AgeKeyCredential`, the key in a newer key file, works with that format
+only.
 
 Nothing in this module touches the filesystem beyond the file objects handed
 to it; path handling, collisions and atomic replacement live in
@@ -229,8 +231,33 @@ class PassphraseCredential(Credential):
         return list(dict.fromkeys([composed, given, decomposed]))
 
 
+class AgeKeyCredential(Credential):
+    """The key pair in a key file, which works with ``.age`` files only."""
+
+    cred_type = "keyfile"
+    container_format = ContainerFormat.AGE
+
+    def __init__(self, key: agefile.SecretKey, source: Path | None = None):
+        self.age_key = key
+        self.source = source
+        self.key_id = hashlib.sha256(key.public_text.encode("ascii")).hexdigest()[:_KEY_ID_LEN]
+
+    def master_key_for_decrypt(self, header: ContainerHeader) -> bytes:
+        raise _wrong_key_file(header)
+
+    def opens(self, header: ContainerHeader | agefile.Header) -> bool:
+        """Try the key on the header, because an age file does not name its key."""
+
+        if not isinstance(header, agefile.Header):
+            return False
+        try:
+            return agefile.unwrap(header, self.age_key) is not None
+        except UnsupportedFormatError:
+            return False
+
+
 class KeyFileCredential(Credential):
-    """The key of a version 1 key file, which works with ``.mcz`` containers only."""
+    """The key of a version 1.0.0 key file, which works with ``.mcz`` containers only."""
 
     cred_type = "keyfile"
     container_format = ContainerFormat.MCZ
@@ -249,12 +276,19 @@ class KeyFileCredential(Credential):
         return self._key, {"cred": self.cred_type}
 
     def master_key_for_decrypt(self, header: ContainerHeader) -> bytes:
-        if not _ct_equal(self.key_id, header.key_id):
-            raise WrongCredentialError(
-                "This key file does not match the container "
-                f"(container key id {format_key_id(header.key_id)})."
-            )
+        if not self.opens(header):
+            raise _wrong_key_file(header)
         return self._key
+
+    def opens(self, header: ContainerHeader | agefile.Header) -> bool:
+        return header.key_id is not None and _ct_equal(self.key_id, header.key_id)
+
+
+def _wrong_key_file(header: ContainerHeader) -> WrongCredentialError:
+    key_id = format_key_id(header.key_id)
+    return WrongCredentialError(
+        f"This key file does not match the container (container key id {key_id})."
+    )
 
 
 def _passphrase_key_id(salt: bytes, master_key: bytes) -> str:

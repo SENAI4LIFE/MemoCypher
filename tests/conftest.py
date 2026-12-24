@@ -7,6 +7,14 @@ import pytest
 
 from memocypher import agefile, crypto
 
+KEY_FILE_MADE_BY_1_0_0 = """\
+memocypher-key/1
+id: e6a2fa0df3d77c52
+key: rWgNjnvdnnRhliPKeTpXSlZgk4cGl6SXC8hEKM9mW7E
+created: 2026-12-24T20:34:00Z
+label: fam\u00edlia
+"""
+
 
 @pytest.fixture
 def fast_scrypt(monkeypatch):
@@ -24,6 +32,13 @@ def passphrase_credential(fast_scrypt):
 @pytest.fixture
 def keyfile_credential():
     return crypto.KeyFileCredential(os.urandom(32))
+
+
+@pytest.fixture
+def v1_keyfile(tmp_path):
+    path = tmp_path / "old.mckey"
+    path.write_text(KEY_FILE_MADE_BY_1_0_0, encoding="utf-8")
+    return path
 
 
 @pytest.fixture
