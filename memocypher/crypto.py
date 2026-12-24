@@ -62,6 +62,7 @@ _HKDF_SALT_LEN = 16
 _NONCE_PREFIX_LEN = 7
 _MAX_HEADER_LEN = 8192
 _KEY_ID_LEN = 16
+_MALFORMED = (KeyError, ValueError, TypeError, AttributeError, OverflowError)
 
 ProgressFn = Callable[[int], None]
 CancelFn = Callable[[], bool]
@@ -146,8 +147,7 @@ class PassphraseCredential(Credential):
     def master_key_for_decrypt(self, header: ContainerHeader) -> bytes:
         if header.kdf is None:
             raise UnsupportedFormatError("Container has no KDF block but a passphrase was given.")
-        params = ScryptParams.from_dict(header.kdf)
-        salt = _unb64(header.kdf.get("salt", ""))
+        params, salt = _parse_kdf(header.kdf)
         master_key = params.derive(self._passphrase, salt)
         expected = _passphrase_key_id(salt, master_key)
         if not _ct_equal(expected, header.key_id):
@@ -234,8 +234,19 @@ def _build_header_bytes(
     return framed, framed
 
 
+def _parse_kdf(kdf: dict) -> tuple[ScryptParams, bytes]:
+    try:
+        return ScryptParams.from_dict(kdf), _unb64(kdf["salt"])
+    except _MALFORMED as exc:
+        raise UnsupportedFormatError("Malformed KDF parameters") from exc
+
+
 def parse_header(prefix: bytes) -> ContainerHeader:
-    """Parse a container header from the leading bytes of a file."""
+    """Parse a container header from the leading bytes of a file.
+
+    Every field is checked here, because the header is read before anything is
+    authenticated. Any damage raises :class:`UnsupportedFormatError`.
+    """
 
     if len(prefix) < len(MAGIC) + 2:
         raise UnsupportedFormatError("File is too short to be a MemoCypher container.")
@@ -251,7 +262,7 @@ def parse_header(prefix: bytes) -> ContainerHeader:
     raw = prefix[start:end]
     try:
         data = json.loads(raw)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise UnsupportedFormatError("Container header is not valid JSON.") from exc
     try:
         stream = data["stream"]
@@ -266,12 +277,16 @@ def parse_header(prefix: bytes) -> ContainerHeader:
             body_offset=end,
             aad=prefix[:end],
         )
-    except (KeyError, ValueError, TypeError) as exc:
-        raise UnsupportedFormatError("Container header is missing required fields.") from exc
+    except _MALFORMED as exc:
+        raise UnsupportedFormatError("Container header is incomplete or malformed.") from exc
     if header.version != FORMAT_VERSION:
         raise UnsupportedFormatError(f"Unsupported container version {header.version}.")
     if header.cred not in ("passphrase", "keyfile"):
         raise UnsupportedFormatError(f"Unknown credential type {header.cred!r}.")
+    if len(header.key_id) != _KEY_ID_LEN or set(header.key_id) - set("0123456789abcdef"):
+        raise UnsupportedFormatError("Container key id is malformed.")
+    if header.kdf is not None:
+        _parse_kdf(header.kdf)
     if len(header.hkdf_salt) != _HKDF_SALT_LEN or len(header.nonce_prefix) != _NONCE_PREFIX_LEN:
         raise UnsupportedFormatError("Container stream parameters are malformed.")
     if not (0 < header.segment_size <= 64 * 1024 * 1024):

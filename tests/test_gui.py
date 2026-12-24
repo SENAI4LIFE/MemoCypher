@@ -159,6 +159,17 @@ def test_gui_encrypt_folder_as_archive(app, tmp_path, monkeypatch):
     assert (tmp_path / "x" / "docs" / "note.txt").read_text() == "folder content"
 
 
+def test_gui_lists_the_other_files_beside_a_damaged_container(app, tmp_path):
+    (tmp_path / "budget.csv").write_text("a,b")
+    (tmp_path / "damaged.mcz").write_bytes(b"MCYPHER1\x00\x02{\xff")
+    app.workspace_dir = tmp_path
+    app.refresh()
+    details = {
+        app.tree.item(i, "text").strip(): app.tree.set(i, "detail") for i in app.tree.get_children()
+    }
+    assert details == {"budget.csv": "", "damaged.mcz": "unreadable"}
+
+
 def test_gui_search_and_filter(app, tmp_path):
     (tmp_path / "budget.csv").write_text("a,b")
     (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xff")

@@ -202,6 +202,14 @@ def test_list_tree_accounts_for_every_entry(tmp_path, symlink, lock_folder):
     assert [error.filename for error in tree.unreadable] == [str(root / "locked")]
 
 
+def test_list_tree_reports_files_it_may_not_open(unsearchable):
+    tree = fsops.list_tree(unsearchable.parent)
+    assert not tree.files
+    assert [error.filename for error in tree.unreadable] == [
+        str(unsearchable / "a.txt"), str(unsearchable / "b.mckey")
+    ]
+
+
 def test_list_tree_does_not_enter_a_junction(tmp_path, monkeypatch):
     (tmp_path / "junction").mkdir()
     (tmp_path / "junction" / "elsewhere.txt").write_text("x")

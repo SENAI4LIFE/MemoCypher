@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from memocypher import crypto, keys, scanner
+from memocypher.errors import MemocypherError
 
 
 def test_scan_buckets(sample_tree, keyfile_credential):
@@ -54,8 +59,42 @@ def test_filter(sample_tree):
     assert filtered.plaintext and not filtered.folders
 
 
-def test_unreadable_container_is_flagged(sample_tree):
-    (sample_tree / "bogus.mcz").write_bytes(b"MCYPHER1\x00\x05not json")
+def test_scan_survives_entries_it_may_not_read(sample_tree, monkeypatch, lock_folder):
+    (sample_tree / "locked.mcz").write_bytes(b"x")
+    lock_folder(sample_tree / "sub")
+
+    def deny(path):
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(scanner, "read_header", deny)
+    ws = scanner.scan(sample_tree)
+    assert {e.name for e in ws.plaintext} == {"notes.txt", "photo.raw"}
+    assert [e.cred_type for e in ws.encrypted] == ["unreadable"]
+    assert "Permission denied" in ws.encrypted[0].container_error
+
+
+def test_scan_survives_a_folder_it_may_not_search(unsearchable):
+    ws = scanner.scan(unsearchable.parent)
+    assert [e.name for e in ws.folders] == ["unsearchable"]
+    assert not ws.plaintext and not ws.keyfiles and not ws.key_refs
+
+
+def test_date_the_system_cannot_convert_is_left_blank():
+    assert scanner.FileEntry(Path("odd.txt"), 0, 1e18, "plaintext").modified_str == ""
+
+
+def test_scan_reports_an_unreadable_root(tmp_path, monkeypatch):
+    def deny(_self):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(type(tmp_path), "iterdir", deny)
+    with pytest.raises(MemocypherError, match="not readable"):
+        scanner.scan(tmp_path)
+
+
+@pytest.mark.parametrize("content", [b"MCYPHER1\x00\x05not json", b"MCYPHER1\x00\x02{\xff"])
+def test_unreadable_container_is_flagged(sample_tree, content):
+    (sample_tree / "bogus.mcz").write_bytes(content)
     ws = scanner.scan(sample_tree)
     entry = next(e for e in ws.encrypted if e.name == "bogus.mcz")
     assert entry.container_error

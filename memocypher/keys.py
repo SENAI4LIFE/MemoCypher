@@ -200,14 +200,14 @@ class KeyStore:
         refs: list[KeyRef] = []
         budget = max_files
         for root, root_recursive in self._roots:
-            if not root.is_dir():
+            if not os.path.isdir(root):
                 continue
             walk = root_recursive if recursive is None else recursive
             for candidate in self._iter(root, walk):
                 budget -= 1
                 if budget <= 0:
                     break
-                if not fsops.is_keyfile_name(candidate) or not candidate.is_file():
+                if not fsops.is_keyfile_name(candidate) or not os.path.isfile(candidate):
                     continue
                 resolved = candidate.resolve()
                 if resolved in seen:
@@ -234,7 +234,7 @@ class KeyStore:
             except OSError:
                 continue
             for entry in entries:
-                if entry.is_dir():
+                if os.path.isdir(entry):
                     if entry.name not in _PRUNE_DIRS and not entry.is_symlink():
                         stack.append(entry)
                 else:

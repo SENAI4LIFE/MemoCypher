@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import io
+import json
 import os
+import random
+import struct
 
 import pytest
 
@@ -103,6 +107,55 @@ def test_appended_segment_detected(keyfile_credential):
 def test_not_a_container():
     with pytest.raises(UnsupportedFormatError):
         crypto.read_header(io.BytesIO(b"just some bytes, not a container at all"))
+
+
+def _with_header(body: bytes) -> bytes:
+    return crypto.MAGIC + struct.pack(">H", len(body)) + body
+
+
+@pytest.mark.parametrize("body", [b"{\xff}", b"[" * 8000, b"[]", b"1", b'"text"', b"{}"])
+def test_header_that_is_not_the_expected_json_is_rejected(body):
+    with pytest.raises(UnsupportedFormatError):
+        crypto.parse_header(_with_header(body))
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("version", float("inf")),
+        ("key_id", "0123"),
+        ("key_id", "ação56789abcdef0"),
+        ("key_id", "\x1b[2J56789abcdef"),
+        ("stream", None),
+        ("stream", {"segment": 1, "hkdf_salt": 1, "nonce_prefix": ""}),
+        ("kdf", ["scrypt"]),
+        ("kdf", {"algo": "scrypt", "n": 4096, "r": 8, "p": 1}),
+        ("kdf", {"algo": "scrypt", "n": 4096, "r": 8, "p": 1, "salt": 1}),
+        ("kdf", {"algo": "scrypt", "n": float("inf"), "r": 8, "p": 1, "salt": ""}),
+    ],
+)
+def test_malformed_header_field_is_rejected(field, value, passphrase_credential):
+    prefix = _encrypt(b"", passphrase_credential)
+    header = json.loads(prefix[10 : crypto.parse_header(prefix).body_offset])
+    crypto.parse_header(_with_header(json.dumps(header).encode()))
+    header[field] = value
+    with pytest.raises(UnsupportedFormatError):
+        crypto.parse_header(_with_header(json.dumps(header).encode()))
+
+
+def test_random_header_damage_raises_only_the_documented_error(
+    passphrase_credential, keyfile_credential
+):
+    rng = random.Random(1)
+    for credential in (passphrase_credential, keyfile_credential):
+        blob = _encrypt(b"", credential)
+        prefix = blob[: crypto.parse_header(blob).body_offset]
+        for _ in range(3000):
+            damaged = bytearray(prefix)
+            for _ in range(rng.randint(1, 3)):
+                damaged[rng.randrange(len(prefix))] = rng.randrange(256)
+            with contextlib.suppress(UnsupportedFormatError):
+                crypto.parse_header(bytes(damaged))
 
 
 def test_key_id_is_stable_and_distinct():

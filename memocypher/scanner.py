@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import datetime as _dt
-from collections.abc import Iterable
+import os
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -31,7 +32,15 @@ class FileEntry:
 
     @property
     def modified_str(self) -> str:
-        return _dt.datetime.fromtimestamp(self.modified).strftime("%Y-%m-%d %H:%M")
+        """Local date, empty when the system cannot convert it.
+
+        Windows converts none before 1970, and Python none after the year 9999.
+        """
+
+        try:
+            return _dt.datetime.fromtimestamp(self.modified).strftime("%Y-%m-%d %H:%M")
+        except (OSError, OverflowError, ValueError):
+            return ""
 
     @property
     def cred_type(self) -> str:
@@ -87,15 +96,21 @@ def scan(
     key_search_roots: Iterable[Path] = (),
     max_entries: int = _DEFAULT_MAX_ENTRIES,
 ) -> Workspace:
+    """List ``root``. An entry that cannot be read never hides the others."""
+
     root = Path(root).expanduser().resolve()
-    if not root.is_dir():
+    if not os.path.isdir(root):
         raise MemocypherError(f"Not a directory: {root}")
+    try:
+        children = sorted(root.iterdir(), key=lambda p: p.name.lower())
+    except OSError as exc:
+        raise MemocypherError(f"Directory is not readable: {exc}") from exc
 
     ws = Workspace(root=root)
     count = 0
 
-    for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
-        if child.is_dir():
+    for child in children:
+        if os.path.isdir(child):
             try:
                 child_files = sum(1 for _ in child.iterdir())
             except OSError:
@@ -104,10 +119,7 @@ def scan(
                 FileEntry(child, 0, _safe_mtime(child), "folder", child_count=child_files)
             )
 
-    walker = root.rglob("*") if recursive else root.iterdir()
-    for path in walker:
-        if not path.is_file():
-            continue
+    for path in _walk_files(root, recursive=recursive):
         count += 1
         if count > max_entries:
             ws.truncated = True
@@ -125,7 +137,7 @@ def scan(
             err = ""
             try:
                 header = read_header(path)
-            except MemocypherError as exc:
+            except (MemocypherError, OSError) as exc:
                 err = str(exc)
             ws.encrypted.append(
                 FileEntry(
@@ -148,6 +160,13 @@ def scan(
         store.add_root(extra, recursive=False)
     ws.key_refs = store.scan()
     return ws
+
+
+def _walk_files(root: Path, *, recursive: bool) -> Iterator[Path]:
+    for dirpath, dirnames, filenames in os.walk(root):
+        if not recursive:
+            dirnames.clear()
+        yield from filter(os.path.isfile, (Path(dirpath, name) for name in filenames))
 
 
 def _safe_mtime(path: Path) -> float:
