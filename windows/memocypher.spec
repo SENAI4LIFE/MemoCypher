@@ -3,6 +3,9 @@
 The folder holds two executables that share all the rest: memocypher-gui.exe opens the
 window, memocypher.exe is the command line. A single file would have to unpack itself at
 every start.
+
+Build it with Python 3.14. The official Python 3.15 for Windows keeps a library that
+cryptography needs there, python3t.dll, in a folder where PyInstaller 6.22 does not look.
 """
 
 import struct

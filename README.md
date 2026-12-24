@@ -388,7 +388,7 @@ npm test
 They use Chromium, unless the variable `MEMOCYPHER_BROWSER` says `firefox` or
 `webkit`.
 
-The installer is built on Windows, with Python 3.15 and
+The installer is built on Windows, with Python 3.14 and
 [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7:
 
 ```
