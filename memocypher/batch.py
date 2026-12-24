@@ -15,8 +15,6 @@ from __future__ import annotations
 import enum
 import os
 import queue
-import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -433,26 +431,21 @@ def _execute(job: Job, progress, cancel_check) -> list[Skipped]:
 
 
 def _execute_archive(job: Job, options: dict) -> list[Skipped]:
-    """Zip the folder into a private temp file, encrypt it, then delete the zip."""
+    """Zip the folder straight into its container.
 
-    cancel = options["cancel"]
-    skipped: list[Skipped] = []
-    tmp_dir = Path(tempfile.mkdtemp(prefix="memocypher-arc-"))
-    try:
-        zip_path = tmp_dir / f"{job.src.name}.zip"
-        archive.zip_directory(
-            job.src,
-            zip_path,
-            cancel=cancel,
-            on_left_out=lambda entry, why: skipped.append(Skipped.left_out(job.src, entry, why)),
+    The folder is listed before the output is created, because the output may
+    be inside it.
+    """
+
+    tree = archive.list_folder(job.src)
+    with (
+        fsops.atomic_writer(job.dst, overwrite=options["overwrite"]) as out,
+        crypto.SealingWriter(out, job.credential) as container,
+    ):
+        archive.write_zip(
+            job.src, tree, container, cancel=options["cancel"], progress=options["progress"]
         )
-        if cancel is not None and cancel():
-            raise CancelledError("Operation cancelled.")
-        job.total_bytes = zip_path.stat().st_size
-        crypto.encrypt_file(zip_path, job.dst, job.credential, **options)
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-    return skipped
+    return [Skipped.left_out(job.src, entry, reason) for entry, reason in tree.missing]
 
 
 class BatchRunner:

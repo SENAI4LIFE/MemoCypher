@@ -136,12 +136,12 @@ usage error.
 
 **Whole folder as one archive.** Selecting a folder in the GUI, or passing a
 directory to `memocypher encrypt` without `-r`, packs the tree into a single
-`.zip.mcz`. The intermediate zip is written to a private temporary directory
-and deleted as soon as the container exists. Decrypting yields the `.zip`,
-which you then extract. If any file or subfolder cannot be read, no archive is
-written. A whole drive is the exception, because it holds folders reserved for
-the system: what cannot be read there is reported as skipped. Links to other
-folders, on Windows also junctions, are not followed but reported as skipped.
+`.zip.mcz`. The zip is encrypted while it is being written, so no readable copy
+of the folder reaches the disk. Decrypting yields the `.zip`, which you then
+extract. If any file or subfolder cannot be read, no archive is written. A
+whole drive is the exception, because it holds folders reserved for the system:
+what cannot be read there is reported as skipped. Links to other folders, on
+Windows also junctions, are not followed but reported as skipped.
 
 **Every file in a folder separately.** `memocypher encrypt DIR -r` walks the
 tree and encrypts each file to its own `.mcz`, except containers (`.mcz`,
@@ -238,8 +238,7 @@ What it deliberately does not claim:
   MemoCypher file, whether it uses a passphrase or a key file, and, in key-file
   mode, the key id. Containers encrypted with a passphrase in the same run
   share a salt, which shows that they belong together. Original file names are
-  not stored in the container. The folder workflow leaves an unencrypted zip on
-  disk for the short window between packing and sealing.
+  not stored in the container.
 - **Not transport security.** It protects files at rest, not data in transit.
 
 Key management:

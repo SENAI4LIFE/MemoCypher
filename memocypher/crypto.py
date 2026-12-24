@@ -391,6 +391,84 @@ def _check_cancel(cancel: CancelFn | None) -> None:
         raise CancelledError("Operation cancelled.")
 
 
+class SealingWriter:
+    """A file to write to inside a ``with`` block, which encrypts into ``dst``.
+
+    The container is written from front to back, so the total size need not be
+    known and ``dst`` need not be seekable. The last segment carries a mark and
+    is held back until the block ends. A block that ends with an exception
+    leaves it out, and what was written does not open.
+    """
+
+    def __init__(
+        self,
+        dst: BinaryIO,
+        credential: Credential,
+        *,
+        segment_size: int = DEFAULT_SEGMENT_SIZE,
+    ):
+        if segment_size <= 0:
+            raise ValueError("segment_size must be positive.")
+        master_key, cred_fields = credential.master_key_for_encrypt()
+
+        hkdf_salt = os.urandom(_HKDF_SALT_LEN)
+        self._nonce_prefix = os.urandom(_NONCE_PREFIX_LEN)
+
+        if cred_fields["cred"] == "passphrase":
+            salt = _unb64(cred_fields["kdf"]["salt"])
+            key_id = _passphrase_key_id(salt, master_key)
+        else:
+            key_id = key_fingerprint(master_key)
+
+        framed_header, aad = _build_header_bytes(
+            cred_fields=cred_fields,
+            key_id=key_id,
+            segment_size=segment_size,
+            hkdf_salt=hkdf_salt,
+            nonce_prefix=self._nonce_prefix,
+        )
+        dst.write(framed_header)
+
+        self._dst = dst
+        self._aesgcm = AESGCM(_derive_content_key(master_key, hkdf_salt, aad))
+        self._segment_size = segment_size
+        self._pieces: list[bytes] = []
+        self._held = 0
+        self._index = 0
+
+    def __enter__(self) -> SealingWriter:
+        return self
+
+    def __exit__(self, exc_type, *_exc) -> None:
+        if exc_type is None:
+            self._seal(last=True)
+
+    def write(self, data) -> int:
+        data = bytes(data)
+        start = 0
+        while start < len(data):
+            if self._held == self._segment_size:
+                self._seal(last=False)
+            piece = data[start : start + self._segment_size - self._held]
+            self._pieces.append(piece)
+            self._held += len(piece)
+            start += len(piece)
+        return len(data)
+
+    def flush(self) -> None:
+        self._dst.flush()
+
+    def _seal(self, *, last: bool) -> None:
+        if self._index >= 2**32 - 1:  # pragma: no cover - 4 PiB at 1 MiB segments
+            raise MemocypherError("Input exceeds the maximum supported size.")
+        nonce = _segment_nonce(self._nonce_prefix, self._index, last)
+        segment = self._pieces[0] if len(self._pieces) == 1 else b"".join(self._pieces)
+        self._dst.write(self._aesgcm.encrypt(nonce, segment, None))
+        self._pieces.clear()
+        self._held = 0
+        self._index += 1
+
+
 def encrypt_stream(
     src: BinaryIO,
     dst: BinaryIO,
@@ -402,48 +480,14 @@ def encrypt_stream(
 ) -> None:
     """Encrypt ``src`` into ``dst`` (both open binary file objects)."""
 
-    if segment_size <= 0:
-        raise ValueError("segment_size must be positive.")
-    master_key, cred_fields = credential.master_key_for_encrypt()
-
-    hkdf_salt = os.urandom(_HKDF_SALT_LEN)
-    nonce_prefix = os.urandom(_NONCE_PREFIX_LEN)
-
-    if cred_fields["cred"] == "passphrase":
-        salt = _unb64(cred_fields["kdf"]["salt"])
-        key_id = _passphrase_key_id(salt, master_key)
-    else:
-        key_id = key_fingerprint(master_key)
-
-    framed_header, aad = _build_header_bytes(
-        cred_fields=cred_fields,
-        key_id=key_id,
-        segment_size=segment_size,
-        hkdf_salt=hkdf_salt,
-        nonce_prefix=nonce_prefix,
-    )
-    dst.write(framed_header)
-
-    aesgcm = AESGCM(_derive_content_key(master_key, hkdf_salt, aad))
-
     processed = 0
-    index = 0
-    current = _read_exact(src, segment_size)
-    while True:
-        nxt = _read_exact(src, segment_size)
-        last = nxt == b""
-        nonce = _segment_nonce(nonce_prefix, index, last)
-        dst.write(aesgcm.encrypt(nonce, current, None))
-        processed += len(current)
-        if progress is not None:
-            progress(processed)
-        _check_cancel(cancel)
-        if last:
-            break
-        index += 1
-        current = nxt
-        if index >= 2**32 - 1:  # pragma: no cover - 4 PiB at 1 MiB segments
-            raise MemocypherError("Input exceeds the maximum supported size.")
+    with SealingWriter(dst, credential, segment_size=segment_size) as container:
+        while chunk := src.read(segment_size):
+            container.write(chunk)
+            processed += len(chunk)
+            if progress is not None:
+                progress(processed)
+            _check_cancel(cancel)
 
 
 def decrypt_stream(

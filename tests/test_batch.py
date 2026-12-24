@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import errno
 import os
+import tempfile
 import zipfile
 
 import pytest
 from cryptography.fernet import Fernet
 
 from memocypher import batch, crypto, fsops
-from memocypher.batch import ItemFinished, ItemStatus, JobKind
+from memocypher.batch import ItemFinished, ItemProgress, ItemStatus, JobKind
 
 
 def _sources(tmp_path, n=3):
@@ -264,6 +265,58 @@ def test_encrypt_folder_as_archive_roundtrip(tmp_path, keyfile_credential):
         zf.extractall(tmp_path / "unpacked")
     assert (tmp_path / "unpacked" / "src" / "main.py").read_text() == "print('hi')\n"
     assert (tmp_path / "unpacked" / "data.bin").read_bytes() == (project / "data.bin").read_bytes()
+
+
+def test_archive_job_writes_nothing_readable(tmp_path, keyfile_credential, monkeypatch):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    secret = os.urandom(3_000_000)
+    (folder / "secret.bin").write_bytes(secret)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    progress = []
+
+    def watch(event):
+        if isinstance(event, ItemProgress):
+            progress.append((event.done_bytes, event.total_bytes))
+            assert not list(temp.iterdir())
+            (partial,) = (tmp_path / "out").iterdir()
+            assert partial.suffix == ".part"
+            assert secret[:64] not in partial.read_bytes()
+
+    jobs, _ = batch.plan_encrypt([folder], keyfile_credential, out_dir=tmp_path / "out")
+    assert batch.run(jobs, on_event=watch).success
+    assert len(progress) == 3
+    assert progress[-1] == (len(secret), len(secret))
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["project.zip.mcz"]
+
+
+def test_archive_job_with_its_output_inside_the_folder(tmp_path, keyfile_credential):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "f.txt").write_text("stored")
+    jobs, _ = batch.plan_encrypt([folder], keyfile_credential, out_dir=folder / "vault")
+    assert batch.run(jobs).success
+    back = tmp_path / "project.zip"
+    crypto.decrypt_file(folder / "vault" / "project.zip.mcz", back, keyfile_credential)
+    with zipfile.ZipFile(back) as zf:
+        assert zf.namelist() == ["f.txt"]
+
+
+def test_cancelled_archive_job_leaves_nothing_behind(tmp_path, keyfile_credential):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "big.bin").write_bytes(os.urandom(3_000_000))
+    jobs, _ = batch.plan_encrypt([folder], keyfile_credential, out_dir=tmp_path / "out")
+    begun = []
+    summary = batch.run(
+        jobs,
+        on_event=lambda e: begun.append(e) if isinstance(e, ItemProgress) else None,
+        cancel_check=lambda: bool(begun),
+    )
+    assert summary.cancelled_count == 1
+    assert not list((tmp_path / "out").iterdir())
 
 
 def test_archive_job_fails_when_part_of_the_folder_is_unreadable(
