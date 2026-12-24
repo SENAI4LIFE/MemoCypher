@@ -12,11 +12,13 @@ threaded wrapper.
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import os
 import queue
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -363,6 +365,7 @@ def run(
     started = time.perf_counter()
     emit(BatchStarted(total=len(jobs)))
 
+    outputs = _Outputs()
     stop = False
     for index, job in enumerate(jobs):
         if stop or (cancel_check and cancel_check()):
@@ -372,7 +375,7 @@ def run(
             emit(ItemFinished(index, job, result))
             continue
         emit(ItemStarted(index, job))
-        result = _run_one(job, index, emit, cancel_check)
+        result = _run_one(job, index, emit, cancel_check, outputs)
         if result.status is ItemStatus.CANCELLED:
             summary.cancelled = True
             stop = True
@@ -385,14 +388,46 @@ def run(
     return summary
 
 
-def _run_one(job: Job, index: int, emit: EventFn, cancel_check) -> ItemResult:
+class _Outputs:
+    """The files a run has written, to keep it from replacing one of them.
+
+    The planner compares names as the program sees them. Many drives do not
+    tell ``A.txt`` from ``a.txt``, nor the two ways to encode an accented
+    letter, and only the drive itself knows. So once names are alike, the drive
+    is asked whether they lead to the same file.
+    """
+
+    def __init__(self) -> None:
+        self._written: dict[str, list[Path]] = {}
+
+    @staticmethod
+    def _key(path: Path) -> str:
+        return unicodedata.normalize("NFC", str(path)).casefold()
+
+    def add(self, path: Path) -> None:
+        self._written.setdefault(self._key(path), []).append(path)
+
+    def include(self, path: Path) -> bool:
+        for other in self._written.get(self._key(path), ()):
+            with contextlib.suppress(OSError):
+                if path.samefile(other):
+                    return True
+        return False
+
+
+def _run_one(
+    job: Job, index: int, emit: EventFn, cancel_check, outputs: _Outputs
+) -> ItemResult:
     started = time.perf_counter()
 
     def progress(done: int) -> None:
         emit(ItemProgress(index, job, min(done, job.total_bytes or done), job.total_bytes))
 
     try:
+        if outputs.include(job.dst):
+            raise MemocypherError(f"another file of this run was written to {job.dst.name}")
         skipped = _execute(job, progress, cancel_check)
+        outputs.add(job.dst)
     except CancelledError:
         return ItemResult(job, ItemStatus.CANCELLED, "cancelled")
     except MemocypherError as exc:

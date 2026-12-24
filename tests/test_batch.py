@@ -217,6 +217,37 @@ def test_two_inputs_same_output_name_do_not_both_win(tmp_path, keyfile_credentia
     assert dests == {"dup.txt.mcz", "dup (2).txt.mcz"}
 
 
+@pytest.mark.parametrize("names", [("A.txt", "a.txt"), ("caf\u00e9.txt", "cafe\u0301.txt")])
+@pytest.mark.parametrize("drive_tells_them_apart", [True, False])
+def test_a_run_never_replaces_its_own_output(
+    tmp_path, keyfile_credential, names, drive_tells_them_apart
+):
+    jobs = []
+    for folder, name in zip(("one", "two"), names, strict=True):
+        source = tmp_path / folder / name
+        source.parent.mkdir()
+        source.write_text(folder)
+        jobs += batch.plan_encrypt(
+            [source], keyfile_credential, out_dir=tmp_path / "out", delete_source=True,
+            collision=fsops.CollisionPolicy.OVERWRITE,
+        )[0]
+    first, second = (job.dst for job in jobs)
+
+    def link_them(event):
+        if isinstance(event, ItemFinished) and event.index == 0 and not second.exists():
+            os.link(first, second)
+
+    summary = batch.run(jobs, on_event=None if drive_tells_them_apart else link_them)
+    crypto.decrypt_file(first, tmp_path / "back", keyfile_credential)
+    assert (tmp_path / "back").read_text() == "one"
+    if first.samefile(second):
+        assert [r.status for r in summary.results] == [ItemStatus.OK, ItemStatus.FAILED]
+        assert "another file of this run" in summary.results[1].message
+        assert jobs[1].src.read_text() == "two"
+    else:
+        assert drive_tells_them_apart and summary.success
+
+
 def test_cancel_stops_remaining_jobs(tmp_path, keyfile_credential):
     sources = _sources(tmp_path, 5)
     jobs, _ = batch.plan_encrypt(sources, keyfile_credential, out_dir=tmp_path / "enc")
