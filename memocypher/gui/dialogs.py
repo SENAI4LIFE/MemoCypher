@@ -25,6 +25,7 @@ class _Modal(tk.Toplevel):
         self.result = None
         self.bind("<Escape>", lambda _e: self._cancel())
         self.protocol("WM_DELETE_WINDOW", self._cancel)
+        self.focus_set()
 
     def _cancel(self) -> None:
         self.result = None
@@ -33,7 +34,6 @@ class _Modal(tk.Toplevel):
     def show(self):
         self.grab_set()
         self.wait_visibility()
-        self.focus_set()
         self._center()
         self.wait_window()
         return self.result
@@ -153,7 +153,9 @@ def generate_key_dialog(
 
     ttk.Label(frame, text=tr("Label (optional)"), style="Muted.TLabel").pack(anchor="w")
     label_var = tk.StringVar()
-    ttk.Entry(frame, textvariable=label_var, width=44).pack(fill="x", pady=(XS, MD))
+    label_entry = ttk.Entry(frame, textvariable=label_var, width=44)
+    label_entry.pack(fill="x", pady=(XS, MD))
+    label_entry.focus_set()
 
     ttk.Label(frame, text=tr("File name"), style="Muted.TLabel").pack(anchor="w")
     name_var = tk.StringVar(value="memocypher.mckey")

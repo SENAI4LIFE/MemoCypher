@@ -191,6 +191,26 @@ def test_everything_is_in_view_in_the_smallest_window(app, tmp_path, code):
     assert sum(widths) <= app.tree.winfo_width()
 
 
+@pytest.mark.parametrize(
+    "ask",
+    [dialogs.ask_passphrase, lambda *args: dialogs.generate_key_dialog(*args, Path())],
+    ids=["passphrase", "key file"],
+)
+def test_a_dialog_opens_ready_for_typing(app, monkeypatch, ask):
+    focused = []
+
+    def look(dialog):
+        dialog.update()
+        focused.append(dialog.focus_lastfor().winfo_class())
+        dialog._cancel()
+
+    monkeypatch.setattr(dialogs._Modal, "wait_window", look)
+    app.deiconify()
+    app.update()
+    ask(app, app.theme)
+    assert focused == ["TEntry"]
+
+
 def test_the_status_bar_shows_the_whole_reason_of_a_result(app, tmp_path):
     app._report_skipped([batch.Skipped(tmp_path / "a.txt", "a long reason")])
     app.results.selection_set(app.results.get_children())
