@@ -93,6 +93,26 @@ def test_container_made_from_a_file_with_a_byte_order_mark_still_opens(fast_scry
         assert _decrypt(blob, crypto.PassphraseCredential(typed, fast_scrypt)) == b"data"
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"n": 1 << 21}, {"r": 128}, {"p": 9}, {"n": 100_000}, {"n": 1}, {"n": -2}, {"r": 0},
+        {"p": 0}, {"n": 2, "r": 1 << 22}, {"n": 1 << 16, "r": 1}, {"r": 10**40},
+    ],
+)
+def test_no_container_can_ask_for_an_unreasonable_cost(change):
+    fields = {"n": 1 << 17, "r": 8, "p": 1, **change}
+    with pytest.raises(UnsupportedFormatError):
+        crypto.ScryptParams.from_dict({"algo": "scrypt", **fields})
+    with pytest.raises(ValueError):
+        crypto.ScryptParams(**fields)
+
+
+def test_cost_can_be_raised_up_to_eight_times_the_default():
+    raised = crypto.ScryptParams(n=1 << 20)
+    assert crypto.ScryptParams.from_dict(raised.to_dict()) == raised
+
+
 def test_wrong_keyfile_rejected():
     blob = _encrypt(os.urandom(500), crypto.KeyFileCredential(os.urandom(32)))
     with pytest.raises(WrongCredentialError):
@@ -166,6 +186,7 @@ def test_header_that_is_not_the_expected_json_is_rejected(body):
         ("kdf", {"algo": "scrypt", "n": 4096, "r": 8, "p": 1}),
         ("kdf", {"algo": "scrypt", "n": 4096, "r": 8, "p": 1, "salt": 1}),
         ("kdf", {"algo": "scrypt", "n": float("inf"), "r": 8, "p": 1, "salt": ""}),
+        ("kdf", {"algo": "scrypt", "n": 1 << 23, "r": 8, "p": 1, "salt": ""}),
     ],
 )
 def test_malformed_header_field_is_rejected(field, value, passphrase_credential):

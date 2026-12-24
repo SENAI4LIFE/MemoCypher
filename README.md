@@ -219,6 +219,8 @@ What MemoCypher provides:
   only when you ask for it.
 - **Passphrase stretching.** scrypt with N = 2^17, r = 8, p = 1; the parameters
   live in each header so they can be raised later without breaking old files.
+  A header that asks for more than eight times this cost (1 GiB of memory) is
+  rejected, so a crafted file cannot exhaust the machine.
 
 What it deliberately does not claim:
 

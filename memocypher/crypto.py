@@ -63,6 +63,8 @@ _HKDF_SALT_LEN = 16
 _NONCE_PREFIX_LEN = 7
 _MAX_HEADER_LEN = 8192
 _KEY_ID_LEN = 16
+_MAX_SCRYPT_COST = 1 << 23
+_MAX_SCRYPT_R = 64
 _MALFORMED = (KeyError, ValueError, TypeError, AttributeError, OverflowError)
 
 ProgressFn = Callable[[int], None]
@@ -71,11 +73,24 @@ CancelFn = Callable[[], bool]
 
 @dataclass(frozen=True)
 class ScryptParams:
-    """scrypt cost parameters, stored per file so they can be raised later."""
+    """scrypt cost parameters, stored per file so they can be raised later.
+
+    A header is read before anything in it is authenticated. The cost it may
+    ask for, ``n * r * p``, is therefore limited to eight times the default,
+    which takes 1 GiB of memory. ``r`` has a limit of its own, because scrypt
+    has buffers that grow with it whatever ``n`` is. The same limits apply to
+    encryption, so that nothing is sealed that could not be opened again.
+    """
 
     n: int = 1 << 17
     r: int = 8
     p: int = 1
+
+    def __post_init__(self) -> None:
+        n, r, p = self.n, self.r, self.p
+        valid = n > 1 and n & (n - 1) == 0 and 1 <= r <= _MAX_SCRYPT_R and p >= 1
+        if not valid or n >= 1 << 16 * r or n * r * p > _MAX_SCRYPT_COST:
+            raise ValueError("scrypt parameters are out of range.")
 
     def to_dict(self) -> dict:
         return {"algo": "scrypt", "n": self.n, "r": self.r, "p": self.p}
@@ -87,7 +102,7 @@ class ScryptParams:
         try:
             return cls(n=int(data["n"]), r=int(data["r"]), p=int(data["p"]))
         except (KeyError, ValueError, TypeError) as exc:
-            raise UnsupportedFormatError("Malformed KDF parameters") from exc
+            raise UnsupportedFormatError("KDF parameters are missing or out of range.") from exc
 
     def derive(self, passphrase: str, salt: bytes) -> bytes:
         return Scrypt(salt=salt, length=_KEY_LEN, n=self.n, r=self.r, p=self.p).derive(
