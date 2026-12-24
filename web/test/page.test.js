@@ -24,7 +24,6 @@ describe("page", () => {
   async function show(locale) {
     page = await browser.newPage({ locale });
     await page.goto(PAGE);
-    await page.context().setOffline(true);
   }
 
   async function openWith(passphrase) {
