@@ -232,9 +232,10 @@ What it deliberately does not claim:
   memory, so no such guarantee is made.
 - **Metadata is not hidden.** A container reveals its size, that it is a
   MemoCypher file, whether it uses a passphrase or a key file, and, in key-file
-  mode, the key id. Original file names are not stored in the container. The
-  folder workflow leaves an unencrypted zip on disk for the short window
-  between packing and sealing.
+  mode, the key id. Containers encrypted with a passphrase in the same run
+  share a salt, which shows that they belong together. Original file names are
+  not stored in the container. The folder workflow leaves an unencrypted zip on
+  disk for the short window between packing and sealing.
 - **Not transport security.** It protects files at rest, not data in transit.
 
 Key management:

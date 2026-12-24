@@ -113,6 +113,25 @@ def test_cost_can_be_raised_up_to_eight_times_the_default():
     assert crypto.ScryptParams.from_dict(raised.to_dict()) == raised
 
 
+def test_one_derivation_serves_all_files_of_a_run(fast_scrypt, monkeypatch):
+    calls = []
+    derive = crypto.ScryptParams.derive
+    monkeypatch.setattr(
+        crypto.ScryptParams, "derive", lambda *args: calls.append(args) or derive(*args)
+    )
+    writer = crypto.PassphraseCredential("one run", fast_scrypt)
+    blobs = [_encrypt(b"same data", writer) for _ in range(3)]
+    assert len(calls) == 1
+    reader = crypto.PassphraseCredential("one run", fast_scrypt)
+    assert [_decrypt(blob, reader) for blob in blobs] == [b"same data"] * 3
+    assert len(calls) == 2
+
+    headers = [crypto.parse_header(blob) for blob in blobs]
+    assert len({h.hkdf_salt for h in headers}) == 3
+    next_run = crypto.parse_header(_encrypt(b"same data", reader))
+    assert next_run.kdf["salt"] != headers[0].kdf["salt"]
+
+
 def test_wrong_keyfile_rejected():
     blob = _encrypt(os.urandom(500), crypto.KeyFileCredential(os.urandom(32)))
     with pytest.raises(WrongCredentialError):

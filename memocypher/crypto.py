@@ -17,7 +17,7 @@ tampering fails authentication and no plaintext is written.
 
 Two credential types feed the master key:
 
-* :class:`PassphraseCredential` - scrypt(passphrase, per-file salt).
+* :class:`PassphraseCredential` - scrypt(passphrase, random salt).
 * :class:`KeyFileCredential`   - 32 raw bytes from a ``.mckey`` file.
 
 Nothing in this module touches the filesystem beyond the file objects handed
@@ -143,6 +143,13 @@ class Credential:
 
 
 class PassphraseCredential(Credential):
+    """A passphrase, stretched once for all the files that share a salt.
+
+    Containers sealed with one instance get the same scrypt salt, so a batch
+    pays for a single derivation. As with a key file, the random HKDF salt
+    still gives each container its own content key.
+    """
+
     cred_type = "passphrase"
 
     def __init__(self, passphrase: str, params: ScryptParams = DEFAULT_SCRYPT):
@@ -150,13 +157,14 @@ class PassphraseCredential(Credential):
             raise ValueError("Passphrase must not be empty.")
         self._passphrase = passphrase
         self._params = params
+        self._salt = os.urandom(_HKDF_SALT_LEN)
+        self._master_keys: dict[tuple[ScryptParams, str, bytes], bytes] = {}
 
     def master_key_for_encrypt(self) -> tuple[bytes, dict]:
-        salt = os.urandom(_HKDF_SALT_LEN)
-        master_key = self._params.derive(self._spellings()[0], salt)
+        master_key = self._derive(self._params, self._spellings()[0], self._salt)
         fields = {
             "cred": self.cred_type,
-            "kdf": {**self._params.to_dict(), "salt": _b64(salt)},
+            "kdf": {**self._params.to_dict(), "salt": _b64(self._salt)},
         }
         return master_key, fields
 
@@ -165,10 +173,16 @@ class PassphraseCredential(Credential):
             raise UnsupportedFormatError("Container has no KDF block but a passphrase was given.")
         params, salt = _parse_kdf(header.kdf)
         for spelling in self._spellings():
-            master_key = params.derive(spelling, salt)
+            master_key = self._derive(params, spelling, salt)
             if _ct_equal(_passphrase_key_id(salt, master_key), header.key_id):
                 return master_key
         raise WrongCredentialError("Incorrect passphrase.")
+
+    def _derive(self, params: ScryptParams, spelling: str, salt: bytes) -> bytes:
+        key = (params, spelling, salt)
+        if key not in self._master_keys:
+            self._master_keys[key] = params.derive(spelling, salt)
+        return self._master_keys[key]
 
     def _spellings(self) -> list[str]:
         """Encodings of the same passphrase, the one for new containers first.
