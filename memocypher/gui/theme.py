@@ -98,6 +98,10 @@ class Theme:
     def small(self) -> tuple:
         return self.font(size=self.base_size - 1)
 
+    @property
+    def heading(self) -> tuple:
+        return self.font(size=self.base_size - 1, weight="bold")
+
     def c(self, name: str) -> str:
         return self.colors[name]
 
@@ -210,7 +214,7 @@ class Theme:
             "Treeview.Heading",
             background=colors["surface_alt"],
             foreground=colors["muted"],
-            font=self.font(size=self.base_size - 1, weight="bold"),
+            font=self.heading,
             relief="flat",
             padding=(SM, XS),
         )

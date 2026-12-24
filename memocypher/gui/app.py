@@ -35,7 +35,7 @@ from ..keys import (
 from ..scanner import FileEntry, Workspace
 from . import dialogs, dnd, icons, language
 from .language import tr
-from .theme import LG, MD, SM, XS, make_theme
+from .theme import LG, MD, SM, XL, XS, make_theme
 from .widgets import Card, SegmentedControl, Toast
 
 _POLL_MS = 80
@@ -64,7 +64,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         super().__init__()
         self.title("MemoCypher")
         width, height = self.winfo_screenwidth(), self.winfo_screenheight() - _AROUND_THE_WINDOW
-        self.minsize(1000, 615)
+        self.minsize(1024, 615)
         self.geometry(
             f"1180x{min(height, 760)}+{max(width - 1180, 0) // 2}+{max(height - 760, 0) // 2}"
         )
@@ -228,9 +228,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         tree.column("type", width=self._fitting(tr("Type"), *kinds), anchor="center", stretch=False)
         tree.column("size", width=self._fitting(tr("Size"), "1000.0 KB"), anchor="e", stretch=False)
         tree.column("detail", width=150, minwidth=90, stretch=False)
-        tree.column(
-            "modified", width=self._fitting("0000-00-00 00:00"), anchor="center", stretch=False
-        )
+        date = self._fitting(tr("Modified"), "0000-00-00 00:00")
+        tree.column("modified", width=date, anchor="center", stretch=False)
         vsb = ttk.Scrollbar(list_wrap, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=vsb.set)
         tree.grid(row=0, column=0, sticky="nsew")
@@ -258,11 +257,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._build_actions(body)
         self._build_results(body)
 
-    def _fitting(self, *texts: str) -> int:
-        """The width of a column that shows each of ``texts`` in full."""
+    def _fitting(self, heading: str, *texts: str) -> int:
+        """The width of a column that shows its heading and each of ``texts`` in full."""
 
-        font = tkfont.Font(self, self.theme.font())
-        return max(map(font.measure, texts)) + MD
+        bold = tkfont.Font(self, self.theme.heading)
+        plain = tkfont.Font(self, self.theme.font())
+        return max(bold.measure(heading) + XL, max(map(plain.measure, texts)) + MD)
 
     def _build_actions(self, body: ttk.Frame) -> None:
         col = ttk.Frame(body, padding=(LG, 0, 0, 0))

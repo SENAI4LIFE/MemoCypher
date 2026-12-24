@@ -189,6 +189,12 @@ def test_everything_is_in_view_in_the_smallest_window(app, tmp_path, code):
             assert font.measure(app.tree.set(row, column)) < app.tree.column(column, "width")
     widths = [app.tree.column(c, "width") for c in ("#0", *app.tree.cget("columns"))]
     assert sum(widths) <= app.tree.winfo_width()
+    font = tkfont.Font(app, ttk.Style(app).lookup("Treeview.Heading", "font"))
+    edges = 2 * (ttk.Style(app).lookup("Treeview.Heading", "padding")[0] + 2)
+    for tree in (app.tree, app.results):
+        for column in ("#0", *tree.cget("columns")):
+            needed = font.measure(tree.heading(column, "text")) + edges
+            assert needed <= tree.column(column, "width")
 
 
 @pytest.mark.parametrize(
