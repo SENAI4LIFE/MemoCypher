@@ -21,6 +21,9 @@ modification of the ciphertext is detected: the output file appears only after
 the last segment has been verified. The `.mcz` containers and key files of
 version 1.0.0 still work.
 
+Whoever receives such a file can also open it [in a browser](#in-a-browser),
+with nothing to install.
+
 ## Requirements
 
 - Python 3.11 or newer on Windows, macOS or Linux
@@ -136,6 +139,31 @@ a link, are kept and reported as skipped.
 Exit codes: `0` success, `1` one or more items failed or were skipped, `2`
 usage error.
 
+### In a browser
+
+A web page opens `.age` files for people who cannot install a program, on a
+computer or on a phone. It is a single HTML file, in English or in Brazilian
+Portuguese, and is built with Node.js 22 or newer:
+
+```
+cd web
+npm ci --ignore-scripts
+npm run build          # -> web/dist/memocypher-reader.html
+```
+
+Open the result from a folder, or put it on a web server. It asks for the
+passphrase or the key file, opens the file on the device and offers the content
+for saving. The page forbids itself every connection, so neither the file nor
+the passphrase is sent anywhere. It only opens files, and does not read `.mcz`
+containers.
+
+- A viewer that runs no scripts, such as the preview of an attachment on some
+  phones, shows only a note. The page then has to come from a web server.
+- While the page is open, Chromium and Firefox keep the opened content on disk,
+  so large files need little memory. Only a private window of Chromium keeps it
+  in memory, and stops at 2 GB. WebKit, the engine of Safari, needs about four
+  times the size of the file in memory.
+
 ## Workflows
 
 **Single file.** Encrypting `report.pdf` produces `report.pdf.age` beside it
@@ -208,6 +236,8 @@ memocypher/
   cli.py        argparse command-line interface.
   gui/          Tkinter application: theme tokens, widgets, dialogs, drag-drop,
                 icons, and the texts in Portuguese.
+web/            The page for browsers. build.js puts the sources and the library
+                age-encryption, from the author of age, into one HTML file.
 ```
 
 ### File formats
@@ -283,6 +313,10 @@ What it deliberately does not claim:
 - **No proof of the sender.** Whoever has the public key of a key file can
   encrypt a file for it. That a file opens says nothing about who made it.
 - **Not transport security.** It protects files at rest, not data in transit.
+- **No protection from an altered page.** Whoever can change the browser page can
+  make it give away what is typed into it. Get it from a source you trust, not
+  from the message that brings the encrypted file. The same source always gives
+  the same file, so a copy can be compared with one you build.
 
 Key management:
 
@@ -310,6 +344,18 @@ detection, wrong credentials, and the official test files of the age format),
 archive packing, key files and matching, atomic writes and collision policies,
 workspace scanning, batch planning and execution including cancellation, the
 CLI, and a GUI check that drives a real window without entering the main loop.
+
+The page for browsers has tests of its own, which open it in a real browser:
+
+```
+cd web
+npm ci --ignore-scripts
+npx playwright install chromium
+npm test
+```
+
+They use Chromium, unless the variable `MEMOCYPHER_BROWSER` says `firefox` or
+`webkit`.
 
 ## License
 

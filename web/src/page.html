@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width">
+<meta name="referrer" content="no-referrer">
+<title>MemoCypher</title>
+<link rel="icon" href="{{icon}}">
+<style>{{style}}</style>
+</head>
+<body>
+<header>
+<img src="{{icon}}" alt="">
+<span>MemoCypher</span>
+<button type="button" id="language" data-text="language"></button>
+</header>
+<main>
+<h1 data-text="title"></h1>
+<p data-text="promise"></p>
+<noscript>
+<p>Abra esta página em um navegador, com JavaScript ativado.</p>
+<p lang="en">Open this page in a browser, with JavaScript turned on.</p>
+</noscript>
+<form id="form" hidden>
+<label id="chooser">
+<strong data-text="choose"></strong>
+<span data-text="drop"></span>
+<input type="file" id="file">
+</label>
+<p id="chosen"></p>
+<fieldset id="with-passphrase" hidden disabled>
+<label for="passphrase" data-text="passphrase"></label>
+<input type="password" id="passphrase" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+<label><input type="checkbox" id="show"> <span data-text="show"></span></label>
+</fieldset>
+<fieldset id="with-keyfile" hidden disabled>
+<label for="keyfile" data-text="keyfile"></label>
+<input type="file" id="keyfile" required>
+</fieldset>
+<button id="open" data-text="open" hidden></button>
+</form>
+<p id="status" role="status"></p>
+<a id="save" hidden></a>
+</main>
+<footer>
+<a href="https://github.com/SENAI4LIFE/MemoCypher" rel="noreferrer" data-text="source"></a>
+<details>
+<summary data-text="licences"></summary>
+<pre>{{licences}}</pre>
+</details>
+</footer>
+<script>{{script}}</script>
+</body>
+</html>

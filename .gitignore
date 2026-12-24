@@ -9,6 +9,9 @@ dist/
 venv/
 env/
 
+# Node.js
+node_modules/
+
 # Tooling
 .pytest_cache/
 .ruff_cache/
@@ -29,3 +32,4 @@ Thumbs.db
 *.mckey
 *.age
 *.mcz
+!web/test/fixtures/*

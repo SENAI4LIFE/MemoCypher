@@ -1,0 +1,27 @@
+{
+  "name": "memocypher-reader",
+  "private": true,
+  "type": "module",
+  "description": "A page that opens age files in the browser, with nothing to install.",
+  "license": "MIT",
+  "author": "SENAI4LIFE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SENAI4LIFE/MemoCypher.git",
+    "directory": "web"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "test": "npm run build && node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "age-encryption": "0.4.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0"
+  }
+}
