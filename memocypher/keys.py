@@ -76,7 +76,7 @@ def write_keyfile(
     path = Path(path)
     if path.suffix != fsops.KEYFILE_SUFFIX:
         path = path.with_name(path.name + fsops.KEYFILE_SUFFIX)
-    created = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace(
+    created = _dt.datetime.now(_dt.UTC).replace(microsecond=0).isoformat().replace(
         "+00:00", "Z"
     )
     key_id = key_fingerprint(key_bytes)

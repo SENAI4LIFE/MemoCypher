@@ -7,7 +7,7 @@
 Authenticated file encryption with a desktop GUI and a command-line interface.
 
 [![CI](https://github.com/SENAI4LIFE/MemoCypher/actions/workflows/ci.yml/badge.svg)](https://github.com/SENAI4LIFE/MemoCypher/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/downloads/)
 [![Lint: Ruff](https://img.shields.io/badge/lint-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -22,7 +22,7 @@ that carries a stable key id.
 
 ## Requirements
 
-- Python 3.10 or newer on Windows, macOS or Linux
+- Python 3.11 or newer on Windows, macOS or Linux
 - [`cryptography`](https://cryptography.io/) (installed automatically)
 - For the GUI only: Tkinter and a graphical session. Tkinter ships with the
   official Python installers on Windows and macOS. On Linux it is a separate
@@ -259,9 +259,9 @@ ruff check .
 
 The same commands apply on every platform; on Linux run them inside the
 virtual environment from [Installation](#installation). CI runs the suite on
-Ubuntu, Windows and macOS with Python 3.10 to 3.13. The GUI tests build a real
-window and skip themselves when no display is available, so the rest of the
-suite runs headless.
+Ubuntu, Windows and macOS with Python 3.11 and 3.15, the oldest and the newest
+supported version. The GUI tests build a real window and skip themselves when no
+display is available, so the rest of the suite runs headless.
 
 The suite covers the container format (round trips, tamper / truncation /
 reorder detection, wrong credentials), archive packing, key files and matching,

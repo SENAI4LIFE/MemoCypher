@@ -40,7 +40,7 @@ _ERROR_INVALID_FUNCTION = 1
 _ERROR_NOT_SUPPORTED = 50
 
 
-class CollisionPolicy(str, enum.Enum):
+class CollisionPolicy(enum.StrEnum):
     ERROR = "error"
     RENAME = "rename"
     OVERWRITE = "overwrite"

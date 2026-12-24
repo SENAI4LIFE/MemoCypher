@@ -28,14 +28,14 @@ from .crypto import Credential
 from .errors import CancelledError, CollisionError, MemocypherError, WrongCredentialError
 
 
-class JobKind(str, enum.Enum):
+class JobKind(enum.StrEnum):
     ENCRYPT = "encrypt"
     ENCRYPT_ARCHIVE = "encrypt-archive"
     DECRYPT = "decrypt"
     DECRYPT_LEGACY = "decrypt-legacy"
 
 
-class ItemStatus(str, enum.Enum):
+class ItemStatus(enum.StrEnum):
     OK = "ok"
     FAILED = "failed"
     SKIPPED = "skipped"
