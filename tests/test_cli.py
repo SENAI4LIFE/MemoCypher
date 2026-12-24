@@ -181,6 +181,44 @@ def test_passphrase_file_roundtrip(tmp_path, passfile, monkeypatch):
     assert (tmp_path / "d" / "secret.txt").read_text() == "top secret"
 
 
+def test_passphrase_file_with_a_byte_order_mark(tmp_path, passfile):
+    marked = tmp_path / "marked.txt"
+    marked.write_text(passfile.read_text() + "\n", encoding="utf-8-sig")
+    data = tmp_path / "secret.txt"
+    data.write_text("top secret")
+    out = ["-o", str(tmp_path / "out")]
+    assert cli.main(["encrypt", str(data), "--passphrase-file", str(marked), *out]) == 0
+    container = str(tmp_path / "out" / "secret.txt.mcz")
+    assert cli.main(["decrypt", container, "--passphrase-file", str(passfile), *out]) == 0
+    assert (tmp_path / "out" / "secret.txt").read_text() == "top secret"
+
+
+@pytest.mark.parametrize(
+    "command, option, content",
+    [
+        ("encrypt", "--passphrase-file", None),
+        ("encrypt", "--passphrase-file", "senha\n".encode("utf-16")),
+        ("encrypt", "--passphrase-file", b"\xef\xbb\xbf"),
+        ("encrypt", "--keyfile", None),
+        ("encrypt", "--keyfile", b"\xff\xfe"),
+        ("decrypt", "--legacy-key", None),
+    ],
+)
+def test_unusable_credential_file_is_a_usage_error(tmp_path, capsys, command, option, content):
+    (tmp_path / "data.enc").write_bytes(b"x")
+    credential = tmp_path / "credential.mckey"
+    if content is not None:
+        credential.write_bytes(content)
+    assert cli.main([command, str(tmp_path / "data.enc"), option, str(credential)]) == 2
+    assert capsys.readouterr().err.startswith("error: ")
+    assert not (tmp_path / "data.enc.mcz").exists()
+
+
+def test_file_error_is_a_message_not_a_traceback(tmp_path, capsys):
+    assert cli.main(["keyinfo", str(tmp_path / "missing.mcz")]) == 1
+    assert "missing.mcz" in capsys.readouterr().err
+
+
 def test_collision_default_is_error_exit_1(tmp_path, capsys):
     data = tmp_path / "f.txt"
     data.write_text("x")

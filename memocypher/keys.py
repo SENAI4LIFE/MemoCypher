@@ -117,8 +117,8 @@ def load_key_bytes(path: Path) -> bytes:
 
     path = Path(path)
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
         raise KeyFileError(f"Cannot read key file: {exc}") from exc
     fields = _parse_keyfile_text(text)
     try:
@@ -147,7 +147,7 @@ def read_key_ref(path: Path) -> KeyRef:
     name = path.name.lower()
     if name.endswith(fsops.KEYFILE_SUFFIX):
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8-sig")
             fields = _parse_keyfile_text(text)
             key_bytes = _b64u_decode(fields["key"])
             key_id = key_fingerprint(key_bytes)

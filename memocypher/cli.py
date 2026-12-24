@@ -151,7 +151,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return EXIT_FAILURE
-    except MemocypherError as exc:
+    except (MemocypherError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_FAILURE
 
@@ -163,7 +163,7 @@ def _resolve_credential(args, *, confirm: bool) -> Credential:
         except KeyFileError as exc:
             raise SystemExitCode(EXIT_USAGE, f"error: {exc}") from exc
     if getattr(args, "passphrase_file", None):
-        text = Path(args.passphrase_file).read_text(encoding="utf-8").splitlines()
+        text = Path(args.passphrase_file).read_text(encoding="utf-8-sig").splitlines()
         if not text or not text[0]:
             raise SystemExitCode(EXIT_USAGE, "error: passphrase file is empty")
         return PassphraseCredential(text[0])
@@ -287,6 +287,9 @@ def _run_batch(args, *, want: str) -> int:
     except SystemExitCode as exc:
         print(exc.message, file=sys.stderr)
         return exc.code
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"error: cannot read the passphrase or key file: {exc}", file=sys.stderr)
+        return EXIT_USAGE
 
     policy = fsops.CollisionPolicy(args.on_collision)
     if want == "encrypt":

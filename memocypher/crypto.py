@@ -160,12 +160,14 @@ class PassphraseCredential(Credential):
 
         Depending on the system and the program it comes from, an accented
         letter is one code point or a letter followed by a mark. New containers
-        use the first form (NFC); version 1.0.0 used whatever it received.
+        use the first form (NFC); version 1.0.0 used whatever it received. That
+        included the byte order mark of a passphrase file.
         """
 
         given = self._passphrase
-        forms = (unicodedata.normalize("NFC", given), given, unicodedata.normalize("NFD", given))
-        return list(dict.fromkeys(forms))
+        composed, decomposed = (unicodedata.normalize(form, given) for form in ("NFC", "NFD"))
+        forms = list(dict.fromkeys([composed, given, decomposed]))
+        return forms + [f"\ufeff{form}" for form in forms]
 
 
 class KeyFileCredential(Credential):

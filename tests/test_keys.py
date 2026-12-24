@@ -43,6 +43,20 @@ def test_tampered_key_line_is_rejected(tmp_path):
         keys.load_key_bytes(ref.path)
 
 
+def test_keyfile_saved_with_a_byte_order_mark_still_loads(tmp_path):
+    ref = keys.generate_keyfile(tmp_path / "k", label="família")
+    ref.path.write_text(ref.path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+    assert keys.load_credential(ref.path).key_id == ref.key_id
+    assert keys.read_key_ref(ref.path) == ref
+
+
+def test_binary_file_named_as_a_key_is_rejected(tmp_path):
+    path = tmp_path / "k.mckey"
+    path.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(KeyFileError):
+        keys.load_key_bytes(path)
+
+
 def test_keystore_indexes_and_matches(tmp_path, keyfile_credential):
     a = keys.generate_keyfile(tmp_path / "a", label="alpha")
     keys.generate_keyfile(tmp_path / "nested" / "b", label="bravo")

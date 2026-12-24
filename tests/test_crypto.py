@@ -26,6 +26,13 @@ MADE_BY_1_0_0_WITH_DECOMPOSED = base64.b64decode(
     "R0tkZ0V2QUZnPT0iLCJub25jZV9wcmVmaXgiOiJxbHZpcGtVMFlnPT0iLCJzZWdtZW50IjoxMDQ4NTc2fSwidmVyc2lv"
     "biI6MX1lUztaYYzANB6hOI6da01QDVU/sWtKf0Cg/w7c1SBeUw=="
 )
+MADE_BY_1_0_0_WITH_BYTE_ORDER_MARK = base64.b64decode(
+    "TUNZUEhFUjEBD3siY3JlZCI6InBhc3NwaHJhc2UiLCJrZGYiOnsiYWxnbyI6InNjcnlwdCIsIm4iOjEwMjQsInAiOjEs"
+    "InIiOjgsInNhbHQiOiJaaWhYejBGTU9zZlZvYTBlbEg2UzR3PT0ifSwia2V5X2lkIjoiMjJjNDE0NzJmY2ExNWQwNiIs"
+    "InN0cmVhbSI6eyJhbGdvIjoiQUVTLTI1Ni1HQ00tSEtERi1TVFJFQU0iLCJoa2RmX3NhbHQiOiJqZzBCRGk5VC9sR3Nz"
+    "U0ozUXJwZHN3PT0iLCJub25jZV9wcmVmaXgiOiJGK0J6NWZZN3F3PT0iLCJzZWdtZW50IjoxMDQ4NTc2fSwidmVyc2lv"
+    "biI6MX06jyafZPgZHwSU1kRjuwCTbLHdJK6BGjJPWO46BQiENQ=="
+)
 SEGMENT = 256
 SIZES = [0, 1, SEGMENT - 1, SEGMENT, SEGMENT + 1, 3 * SEGMENT, 5 * SEGMENT + 7]
 
@@ -76,6 +83,14 @@ def test_accented_passphrase_opens_in_either_unicode_form(typed, fast_scrypt):
         blob = _encrypt(b"data", crypto.PassphraseCredential(written, fast_scrypt))
         assert _decrypt(blob, reader) == b"data"
     assert _decrypt(MADE_BY_1_0_0_WITH_DECOMPOSED, reader) == b"written by 1.0.0"
+
+
+def test_container_made_from_a_file_with_a_byte_order_mark_still_opens(fast_scrypt):
+    reader = crypto.PassphraseCredential("senha")
+    assert _decrypt(MADE_BY_1_0_0_WITH_BYTE_ORDER_MARK, reader) == b"written by 1.0.0"
+    blob = _encrypt(b"data", crypto.PassphraseCredential(f"\ufeff{COMPOSED}", fast_scrypt))
+    for typed in (COMPOSED, DECOMPOSED):
+        assert _decrypt(blob, crypto.PassphraseCredential(typed, fast_scrypt)) == b"data"
 
 
 def test_wrong_keyfile_rejected():

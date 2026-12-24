@@ -117,7 +117,7 @@ memocypher scan ./vault --json
 
 A passphrase is the default when `--keyfile` is omitted; it is requested
 interactively. For automation, `--passphrase-file FILE` reads it from the first
-line of a file (weaker, because the passphrase touches disk).
+line of a UTF-8 file (weaker, because the passphrase touches disk).
 
 Collision handling is explicit. By default an existing output is an error; pass
 `--on-collision rename|overwrite|skip` to change that. `--delete-source`
