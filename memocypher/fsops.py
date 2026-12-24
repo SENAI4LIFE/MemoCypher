@@ -9,6 +9,8 @@ half-written files or accidental overwrites:
 * Nothing is overwritten unless the caller explicitly asks for it. The
   default :data:`CollisionPolicy.ERROR` refuses; :data:`RENAME` picks the next
   free ``name (2).ext`` style name; ``OVERWRITE`` and ``SKIP`` are opt-in.
+* A folder is never listed partially without saying so. :func:`list_tree`
+  returns what it could not include next to what it found.
 """
 
 from __future__ import annotations
@@ -16,8 +18,10 @@ from __future__ import annotations
 import contextlib
 import enum
 import os
+import stat
 import tempfile
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import CollisionError, MemocypherError
@@ -106,6 +110,72 @@ def _fsync_dir(directory: Path) -> None:
             os.fsync(fd)
         finally:
             os.close(fd)
+
+
+@dataclass
+class Tree:
+    """Contents of a folder as found by :func:`list_tree`.
+
+    Attributes:
+        files: every regular file, reached directly or through a link to it.
+        empty_dirs: folders with nothing in them that can be stored.
+        left_out: entries that cannot be stored, each with the reason.
+        unreadable: one error per folder or file that exists but is off limits.
+    """
+
+    files: list[Path] = field(default_factory=list)
+    empty_dirs: list[Path] = field(default_factory=list)
+    left_out: list[tuple[Path, str]] = field(default_factory=list)
+    unreadable: list[OSError] = field(default_factory=list)
+
+    @property
+    def missing(self) -> list[tuple[Path, str]]:
+        """Everything a copy made from this list lacks, each with the reason."""
+
+        return [(Path(error.filename), error.strerror) for error in self.unreadable] + self.left_out
+
+
+def list_tree(root: Path) -> Tree:
+    """List ``root`` recursively, in a stable order.
+
+    Links to folders are left out, because they stand for a folder stored
+    elsewhere and could trap the walk in a cycle. Windows junctions are such
+    links too, including those the system locks, like ``Documents\\My Music``.
+    """
+
+    tree = Tree()
+    for dirpath, dirnames, filenames in os.walk(root, onerror=tree.unreadable.append):
+        here = Path(dirpath)
+        dirnames.sort()
+        links = [n for n in dirnames if os.path.islink(here / n) or _is_junction(here / n)]
+        tree.left_out += [(here / name, "link to a folder") for name in links]
+        dirnames[:] = [name for name in dirnames if name not in links]
+        found = len(tree.files)
+        for name in sorted(filenames):
+            path = here / name
+            try:
+                regular = stat.S_ISREG(path.stat().st_mode)
+            except OSError as error:
+                if os.path.islink(path):
+                    tree.left_out.append((path, f"link not followed: {error.strerror}"))
+                else:
+                    tree.unreadable.append(error)
+                continue
+            if regular:
+                tree.files.append(path)
+            else:
+                tree.left_out.append((path, "not a regular file"))
+        if here != Path(root) and len(tree.files) == found and not dirnames:
+            tree.empty_dirs.append(here)
+    return tree
+
+
+def _is_junction(path: Path) -> bool:
+    try:
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+    except OSError:
+        return False
+    return tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
 
 
 def resolve_collision(

@@ -156,6 +156,32 @@ def test_encrypt_folder_as_archive_roundtrip(tmp_path, keyfile_credential):
     assert (tmp_path / "unpacked" / "data.bin").read_bytes() == (project / "data.bin").read_bytes()
 
 
+def test_archive_job_fails_when_part_of_the_folder_is_unreadable(
+    tmp_path, keyfile_credential, lock_folder
+):
+    folder = tmp_path / "project"
+    (folder / "private").mkdir(parents=True)
+    (folder / "f.txt").write_text("readable")
+    lock_folder(folder / "private")
+    jobs, _ = batch.plan_encrypt([folder], keyfile_credential)
+    summary = batch.run(jobs)
+    assert summary.failed_count == 1
+    assert "private" in summary.results[0].message
+    assert not jobs[0].dst.exists()
+
+
+def test_archive_job_reports_what_it_left_out(tmp_path, keyfile_credential, symlink):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "f.txt").write_text("stored")
+    symlink(folder / "photos", tmp_path)
+    jobs, skipped = batch.plan_encrypt([folder], keyfile_credential)
+    assert not skipped
+    summary = batch.run(jobs)
+    assert summary.ok_count == 1
+    assert [s.reason for s in summary.skipped] == ["left out photos: link to a folder"]
+
+
 def test_archive_job_ignores_delete_source(tmp_path, keyfile_credential):
     folder = tmp_path / "keepme"
     folder.mkdir()

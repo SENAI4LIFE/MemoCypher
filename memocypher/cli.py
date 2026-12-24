@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -26,6 +27,7 @@ from . import __version__, crypto, fsops
 from .batch import (
     ItemFinished,
     ItemStatus,
+    Skipped,
     plan_decrypt,
     plan_encrypt,
     run,
@@ -183,40 +185,61 @@ class SystemExitCode(Exception):
         self.message = message
 
 
-def _expand(paths: Iterable[Path], *, recursive: bool, want: str) -> tuple[list[Path], list[str]]:
+def _expand(
+    paths: Iterable[Path], *, recursive: bool, want: str, out: Path | None
+) -> tuple[list[Path], list[Skipped]]:
     """Resolve the given paths to a list of targets for the planner.
 
     encrypt: a directory passes through untouched (it is archived as one
     container) unless ``recursive`` is set, which expands it to its files.
     decrypt: a directory always needs ``recursive`` and yields its containers.
+    A path that should have become a target but could not is returned with the
+    reason.
     """
 
-    out: list[Path] = []
-    problems: list[str] = []
+    def wanted(path: Path) -> bool:
+        if want == "encrypt":
+            return not fsops.is_container_name(path) and not fsops.is_keyfile_name(path)
+        return fsops.is_container_name(path)
+
+    targets: list[Path] = []
+    skipped: list[Skipped] = []
     for path in paths:
         path = Path(path)
-        if path.is_file():
-            out.append(path)
-        elif path.is_dir():
+        if os.path.isfile(path):
+            targets.append(path)
+        elif os.path.isdir(path):
             if want == "encrypt" and not recursive:
-                out.append(path)
+                targets.append(path)
                 continue
             if not recursive:
-                problems.append(f"{path} is a directory (use -r)")
+                skipped.append(Skipped(path, "is a directory (use -r)"))
                 continue
-            for child in sorted(path.rglob("*")):
-                if not child.is_file():
-                    continue
-                if want == "encrypt" and (
-                    fsops.is_container_name(child) or fsops.is_keyfile_name(child)
-                ):
-                    continue
-                if want == "decrypt" and not fsops.is_container_name(child):
-                    continue
-                out.append(child)
+            tree = fsops.list_tree(path)
+            missed = [item for item in tree.missing if wanted(item[0]) or os.path.isdir(item[0])]
+            for file in tree.files:
+                if wanted(file):
+                    targets.append(file)
+                elif want == "encrypt" and not _is_expected(file, out):
+                    what = "key file" if fsops.is_keyfile_name(file) else "container"
+                    missed.append((file, f"has the name of a {what}"))
+            skipped += [Skipped.left_out(path, entry, reason) for entry, reason in missed]
         else:
-            problems.append(f"{path} does not exist")
-    return out, problems
+            skipped.append(Skipped(path, "does not exist or cannot be accessed"))
+    return targets, skipped
+
+
+def _is_expected(path: Path, out: Path | None) -> bool:
+    """Whether a container or key file may be passed over without a word.
+
+    Without ``out`` it stays beside the new containers, so only a name that
+    other programs use too is worth a report. With ``out`` it is missing there,
+    unless it already is in that folder.
+    """
+
+    if out is None:
+        return path.name.lower().endswith((fsops.CONTAINER_SUFFIX, fsops.KEYFILE_SUFFIX))
+    return out.expanduser().resolve() in path.resolve().parents
 
 
 def _cmd_encrypt(args) -> int:
@@ -228,10 +251,10 @@ def _cmd_decrypt(args) -> int:
 
 
 def _run_batch(args, *, want: str) -> int:
-    files, problems = _expand(args.paths, recursive=args.recursive, want=want)
-    for problem in problems:
-        print(f"skip: {problem}", file=sys.stderr)
+    files, unusable = _expand(args.paths, recursive=args.recursive, want=want, out=args.out)
     if not files:
+        for skip in unusable:
+            print(f"skip: {skip.path} {skip.reason}", file=sys.stderr)
         print("error: nothing to do", file=sys.stderr)
         return EXIT_USAGE
 
@@ -276,10 +299,10 @@ def _run_batch(args, *, want: str) -> int:
             detail = f"  {r.message}" if r.message else ""
             print(f"{mark}  {event.job.src.name} -> {event.job.dst.name}{detail}")
 
-    summary = run(jobs, on_event=on_event, skipped=skipped)
+    summary = run(jobs, on_event=on_event, skipped=unusable + skipped)
 
     for skip in summary.skipped:
-        print(f"SKIP  {skip.path.name}  {skip.reason}", file=sys.stderr)
+        print(f"SKIP  {skip.path.name or skip.path}  {skip.reason}", file=sys.stderr)
 
     if args.json:
         print(json.dumps(_summary_dict(summary), indent=2))

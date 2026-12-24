@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from memocypher import cli
+from memocypher import cli, keys
 
 
 @pytest.fixture
@@ -14,6 +14,11 @@ def passfile(tmp_path):
     p = tmp_path / "pp.txt"
     p.write_text("a decent test passphrase")
     return p
+
+
+@pytest.fixture
+def keyfile(tmp_path):
+    return str(keys.generate_keyfile(tmp_path / "k").path)
 
 
 def test_keygen_then_keyinfo(tmp_path, capsys):
@@ -74,6 +79,66 @@ def test_encrypt_directory_without_recursive_makes_one_archive(tmp_path, capsys)
         zf.extractall(dec / "x")
     assert (dec / "x" / "a.txt").read_text() == "a"
     assert (dec / "x" / "sub" / "b.txt").read_text() == "b"
+
+
+def test_recursive_run_reports_what_it_could_not_reach(
+    tmp_path, keyfile, capsys, lock_folder, symlink
+):
+    src = tmp_path / "src"
+    (src / "private").mkdir(parents=True)
+    (src / "one.txt").write_text("one")
+    symlink(src / "elsewhere", tmp_path)
+    symlink(src / "broken", tmp_path / "missing")
+    lock_folder(src / "private")
+
+    assert cli.main(["encrypt", str(src), "-r", "--keyfile", keyfile]) == 1
+    assert (src / "one.txt.mcz").is_file()
+    err = capsys.readouterr().err
+    assert "left out private: Permission denied" in err
+    assert "left out elsewhere: link to a folder" in err
+    assert "left out broken: link not followed" in err
+
+    (src / "one.txt").unlink()
+    assert cli.main(["decrypt", str(src), "-r", "--keyfile", keyfile]) == 1
+    assert (src / "one.txt").read_text() == "one"
+    err = capsys.readouterr().err
+    assert "left out private" in err and "left out elsewhere" in err
+    assert "broken" not in err
+
+
+def test_recursive_run_reports_the_files_it_skips_by_name(tmp_path, keyfile, capsys):
+    src = tmp_path / "src"
+    src.mkdir()
+    for name in ("a.txt", "talk.key", "voice.enc", "sealed.mcz", "own.mckey"):
+        (src / name).write_text(name)
+
+    def left_out(*options):
+        command = ["encrypt", str(src), "-r", "--keyfile", keyfile, "--on-collision", "overwrite"]
+        assert cli.main([*command, *options]) == 1
+        lines = capsys.readouterr().err.splitlines()
+        return [line.split("left out ")[1].split(":")[0] for line in lines]
+
+    assert left_out() == ["talk.key", "voice.enc"]
+    everything = ["a.txt.mcz", "own.mckey", "sealed.mcz", "talk.key", "voice.enc"]
+    assert left_out("-o", str(src / "vault")) == everything
+    assert left_out("-o", str(src / "vault")) == everything
+
+
+def test_input_in_a_closed_folder_does_not_stop_the_run(tmp_path, keyfile, capsys, unsearchable):
+    (tmp_path / "good.txt").write_text("x")
+    paths = [str(unsearchable / "a.txt"), str(tmp_path / "good.txt")]
+    assert cli.main(["encrypt", *paths, "--keyfile", keyfile]) == 1
+    assert (tmp_path / "good.txt.mcz").is_file()
+    assert "a.txt  does not exist or cannot be accessed" in capsys.readouterr().err
+
+
+def test_missing_input_is_reported_and_exits_1(tmp_path, keyfile, capsys):
+    (tmp_path / "here.txt").write_text("x")
+    paths = [str(tmp_path / "here.txt"), str(tmp_path / "missing.txt")]
+    assert cli.main(["encrypt", *paths, "--keyfile", keyfile]) == 1
+    assert (tmp_path / "here.txt.mcz").is_file()
+    assert "missing.txt  does not exist" in capsys.readouterr().err
+    assert cli.main(["encrypt", paths[1], "--keyfile", keyfile]) == 2
 
 
 def test_passphrase_file_roundtrip(tmp_path, passfile, monkeypatch):

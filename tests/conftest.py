@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 
 import pytest
@@ -34,3 +35,47 @@ def sample_tree(tmp_path):
     sub.mkdir()
     (sub / "inner.md").write_text("# inner\n")
     return tmp_path
+
+
+@pytest.fixture
+def lock_folder(monkeypatch):
+    """Make a folder impossible to list, on every platform and for every user."""
+
+    locked: set[str] = set()
+    scandir = os.scandir
+
+    def guarded(path="."):
+        if str(path) in locked:
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", guarded)
+    return lambda folder: locked.add(str(folder))
+
+
+@pytest.fixture
+def symlink():
+    """Create a symbolic link, or skip the test where that is not allowed."""
+
+    def create(link, target):
+        try:
+            link.symlink_to(target, target_is_directory=target.is_dir())
+        except OSError as exc:
+            pytest.skip(f"cannot create symbolic links: {exc}")
+
+    return create
+
+
+@pytest.fixture
+def unsearchable(tmp_path):
+    """A folder whose names can be listed but whose entries cannot be opened."""
+
+    if os.name != "posix" or os.geteuid() == 0:
+        pytest.skip("needs POSIX permissions and an ordinary user")
+    folder = tmp_path / "unsearchable"
+    folder.mkdir()
+    for name in ("a.txt", "b.mckey"):
+        (folder / name).write_text("x")
+    folder.chmod(0o444)
+    yield folder
+    folder.chmod(0o755)

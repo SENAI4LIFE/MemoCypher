@@ -4,8 +4,10 @@ The planner turns a pile of user-selected paths into a concrete list of
 :class:`Job` objects with their output paths and collisions already resolved,
 plus a list of things that were skipped and why. The runner then executes
 jobs one at a time, never aborting the whole batch because one file failed,
-and emits events so a GUI can show live progress. :func:`run` is synchronous
-(used by the CLI and tests); :class:`BatchRunner` is the threaded wrapper.
+and emits events so a GUI can show live progress. A job that succeeds but has
+to leave something out adds it to the same list of skipped things. :func:`run`
+is synchronous (used by the CLI and tests); :class:`BatchRunner` is the
+threaded wrapper.
 """
 
 from __future__ import annotations
@@ -51,22 +53,29 @@ class Job:
 
 
 @dataclass
+class Skipped:
+    path: Path
+    reason: str
+    collision: bool = False
+
+    @classmethod
+    def left_out(cls, folder: Path, entry: Path, reason: str) -> Skipped:
+        """Something inside ``folder`` that its encryption or decryption missed."""
+
+        return cls(folder, f"left out {entry.relative_to(folder).as_posix()}: {reason}")
+
+
+@dataclass
 class ItemResult:
     job: Job
     status: ItemStatus
     message: str = ""
     elapsed: float = 0.0
+    skipped: list[Skipped] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
         return self.status is ItemStatus.OK
-
-
-@dataclass
-class Skipped:
-    path: Path
-    reason: str
-    collision: bool = False
 
 
 @dataclass
@@ -327,6 +336,7 @@ def run(
             summary.cancelled = True
             stop = True
         summary.results.append(result)
+        summary.skipped += result.skipped
         emit(ItemFinished(index, job, result))
 
     summary.elapsed = time.perf_counter() - started
@@ -341,7 +351,7 @@ def _run_one(job: Job, index: int, emit: EventFn, cancel_check) -> ItemResult:
         emit(ItemProgress(index, job, min(done, job.total_bytes or done), job.total_bytes))
 
     try:
-        _execute(job, progress, cancel_check)
+        skipped = _execute(job, progress, cancel_check)
     except CancelledError:
         return ItemResult(job, ItemStatus.CANCELLED, "cancelled")
     except MemocypherError as exc:
@@ -357,38 +367,48 @@ def _run_one(job: Job, index: int, emit: EventFn, cancel_check) -> ItemResult:
             fsops.delete_file(job.src)
         except OSError as exc:
             return ItemResult(
-                job, ItemStatus.OK, f"done, but could not delete source: {exc}", elapsed
+                job, ItemStatus.OK, f"done, but could not delete source: {exc}", elapsed, skipped
             )
-    return ItemResult(job, ItemStatus.OK, elapsed=elapsed)
+    return ItemResult(job, ItemStatus.OK, elapsed=elapsed, skipped=skipped)
 
 
-def _execute(job: Job, progress, cancel_check) -> None:
+def _execute(job: Job, progress, cancel_check) -> list[Skipped]:
+    """Run one job and return what it had to leave out."""
+
     cancel = cancel_check if cancel_check else None
     if job.kind is JobKind.ENCRYPT:
         crypto.encrypt_file(job.src, job.dst, job.credential, progress=progress, cancel=cancel)
     elif job.kind is JobKind.ENCRYPT_ARCHIVE:
-        _execute_archive(job, progress, cancel)
+        return _execute_archive(job, progress, cancel)
     elif job.kind is JobKind.DECRYPT:
         crypto.decrypt_file(job.src, job.dst, job.credential, progress=progress, cancel=cancel)
     elif job.kind is JobKind.DECRYPT_LEGACY:
         crypto.decrypt_legacy_file(job.src, job.dst, job.legacy_key)
     else:  # pragma: no cover
         raise MemocypherError(f"Unknown job kind: {job.kind}")
+    return []
 
 
-def _execute_archive(job: Job, progress, cancel) -> None:
+def _execute_archive(job: Job, progress, cancel) -> list[Skipped]:
     """Zip the folder into a private temp file, encrypt it, then delete the zip."""
 
+    skipped: list[Skipped] = []
     tmp_dir = Path(tempfile.mkdtemp(prefix="memocypher-arc-"))
     try:
         zip_path = tmp_dir / f"{job.src.name}.zip"
-        archive.zip_directory(job.src, zip_path, cancel=cancel)
+        archive.zip_directory(
+            job.src,
+            zip_path,
+            cancel=cancel,
+            on_left_out=lambda entry, why: skipped.append(Skipped.left_out(job.src, entry, why)),
+        )
         if cancel is not None and cancel():
             raise CancelledError("Operation cancelled.")
         job.total_bytes = zip_path.stat().st_size
         crypto.encrypt_file(zip_path, job.dst, job.credential, progress=progress, cancel=cancel)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+    return skipped
 
 
 class BatchRunner:

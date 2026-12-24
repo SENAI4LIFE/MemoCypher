@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import zipfile
 
 import pytest
@@ -64,3 +65,43 @@ def test_zip_directory_honours_cancel(tmp_path):
     with pytest.raises(CancelledError):
         archive.zip_directory(src, dest, cancel=lambda: True)
     assert not dest.exists()
+
+
+def test_zip_directory_refuses_a_partial_archive(tmp_path, lock_folder):
+    src = tmp_path / "src"
+    src.mkdir()
+    _make_tree(src)
+    lock_folder(src / "nested" / "deep")
+    dest = tmp_path / "out.zip"
+    with pytest.raises(PermissionError):
+        archive.zip_directory(src, dest)
+    assert not dest.exists()
+
+
+def test_zip_directory_of_a_whole_drive_reports_what_it_cannot_read(
+    tmp_path, monkeypatch, lock_folder
+):
+    src = tmp_path / "src"
+    src.mkdir()
+    _make_tree(src)
+    lock_folder(src / "nested" / "deep")
+    monkeypatch.setattr(os.path, "ismount", lambda _path: True)
+    left_out = []
+    written = archive.zip_directory(
+        src, tmp_path / "out.zip", on_left_out=lambda path, reason: left_out.append((path, reason))
+    )
+    assert written == 2
+    assert left_out == [(src / "nested" / "deep", "Permission denied")]
+
+
+def test_zip_directory_reports_what_it_leaves_out(tmp_path, symlink):
+    src = tmp_path / "src"
+    src.mkdir()
+    _make_tree(src)
+    symlink(src / "nested" / "elsewhere", tmp_path)
+    left_out = []
+    written = archive.zip_directory(
+        src, tmp_path / "out.zip", on_left_out=lambda path, reason: left_out.append((path, reason))
+    )
+    assert written == 3
+    assert left_out == [(src / "nested" / "elsewhere", "link to a folder")]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -69,8 +70,6 @@ def test_resolve_collision_rename_keeps_container_suffix(tmp_path):
 
 
 def test_name_helpers():
-    from pathlib import Path
-
     assert fsops.encrypted_name(Path("a/b/photo.jpg")) == "photo.jpg.mcz"
     assert fsops.decrypted_name(Path("photo.jpg.mcz")) == "photo.jpg"
     assert fsops.decrypted_name(Path("legacy.enc")) == "legacy"
@@ -110,3 +109,56 @@ def test_atomic_writer_sets_mode(tmp_path):
     with fsops.atomic_writer(target, mode=0o600) as fh:
         fh.write(b"secret")
     assert (target.stat().st_mode & 0o777) == 0o600
+
+
+def test_list_tree_accounts_for_every_entry(tmp_path, symlink, lock_folder):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "c.txt").write_text("c")
+    root = tmp_path / "root"
+    for folder in ("empty", "locked", "sub"):
+        (root / folder).mkdir(parents=True)
+    (root / "a.txt").write_text("a")
+    (root / "sub" / "b.txt").write_text("b")
+    symlink(root / "file-link", outside / "c.txt")
+    symlink(root / "folder-link", outside)
+    symlink(root / "sub" / "broken", tmp_path / "missing")
+    lock_folder(root / "locked")
+
+    tree = fsops.list_tree(root)
+
+    assert tree.files == [root / "a.txt", root / "file-link", root / "sub" / "b.txt"]
+    assert tree.empty_dirs == [root / "empty"]
+    assert [path for path, _ in tree.left_out] == [root / "folder-link", root / "sub" / "broken"]
+    assert [error.filename for error in tree.unreadable] == [str(root / "locked")]
+
+
+def test_list_tree_does_not_enter_a_junction(tmp_path, monkeypatch):
+    (tmp_path / "junction").mkdir()
+    (tmp_path / "junction" / "elsewhere.txt").write_text("x")
+    monkeypatch.setattr(fsops, "_is_junction", lambda path: Path(path).name == "junction")
+
+    tree = fsops.list_tree(tmp_path)
+
+    assert tree == fsops.Tree(left_out=[(tmp_path / "junction", "link to a folder")])
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junctions")
+def test_list_tree_recognises_every_junction(tmp_path, lock_folder):
+    import _winapi
+
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "t.txt").write_text("t")
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "a.txt").write_text("a")
+    for name, folder in (("cycle", root), ("locked", target), ("open", target)):
+        _winapi.CreateJunction(str(folder), str(root / name))
+    lock_folder(root / "locked")
+
+    tree = fsops.list_tree(root)
+
+    assert tree.files == [root / "a.txt"]
+    assert [path.name for path, _ in tree.left_out] == ["cycle", "locked", "open"]
+    assert not tree.unreadable
