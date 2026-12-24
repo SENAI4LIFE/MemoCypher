@@ -11,6 +11,7 @@ import contextlib
 import os
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -20,14 +21,19 @@ ttk = pytest.importorskip("tkinter.ttk")
 from cryptography.fernet import Fernet  # noqa: E402
 
 from memocypher import agefile, containers, crypto, keys, stream  # noqa: E402
-from memocypher.gui import dialogs, icons  # noqa: E402
+from memocypher.gui import dialogs, icons, language  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
 
 @pytest.fixture
-def app():
+def app(monkeypatch, tmp_path_factory):
+    """The window as on an English system, for a user who has no settings yet."""
+
     from memocypher.gui.app import MemocypherApp
 
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setattr(language, "_of_the_system", lambda _root: "en_US")
     instance = None
     last_exc: tk.TclError | None = None
     for _ in range(4):
@@ -119,6 +125,94 @@ def test_the_window_keeps_its_state_when_its_colours_change(app, tmp_path):
     assert len(before[0]) == 2 and len(before[1]) == 1 and before[2] == "grid"
     app.toggle_mode()
     assert state() == before
+
+
+def _entries(menu) -> dict[str, int]:
+    """The entries of a menu that can be chosen, by their label."""
+
+    indices = range(menu.index("end") + 1)
+    chosen = [i for i in indices if menu.type(i) not in ("separator", "tearoff")]
+    return {menu.entrycget(i, "label"): i for i in chosen}
+
+
+def _texts(widget) -> set[str]:
+    """What there is to read on the window and in its menus, apart from the rows."""
+
+    found = set()
+    for part in _inside(widget):
+        if isinstance(part, tk.Menu):
+            found |= set(_entries(part))
+        elif isinstance(part, ttk.Treeview):
+            found |= {part.heading(c, "text") for c in ("#0", *part.cget("columns"))}
+        elif isinstance(part, ttk.Entry):
+            found |= {part.get(), *(part.cget("values") if "values" in part.configure() else ())}
+        elif "text" in part.configure():
+            found.add(str(part.cget("text")))
+    return found
+
+
+def _choose(app, *labels) -> None:
+    """Click through the menus of the window."""
+
+    *path, entry = labels
+    menu = app.nametowidget(app.cget("menu"))
+    for label in path:
+        menu = app.nametowidget(menu.entrycget(_entries(menu)[label], "menu"))
+    menu.invoke(_entries(menu)[entry])
+
+
+def test_every_text_of_the_window_passes_through_the_translation(app, monkeypatch):
+    marked = {text: f"<{text}>" for text in language.TEXTS}
+    monkeypatch.setattr(language, "TEXTS", marked)
+    app.keyfile_path.set("missing.mckey")
+    _choose(app, "View", "Language", "Portugu\u00eas (Brasil)")
+    names = {"", "...", "MemoCypher", *language.LANGUAGES.values()}
+    names |= {str(app.workspace_dir), "missing.mckey"}
+    left = {text for text in _texts(app) - names if not text.startswith("<")}
+    assert left == set()
+
+
+def test_the_language_chosen_in_the_menu_is_kept(app):
+    assert language.preferred(app) == "en"
+    assert app.encrypt_btn.cget("text") == "Encrypt selection"
+    _choose(app, "View", "Language", "Portugu\u00eas (Brasil)")
+    assert language.preferred(app) == "pt"
+    assert app.encrypt_btn.cget("text") == "Criptografar sele\u00e7\u00e3o"
+    _choose(app, "Exibir", "Idioma", "English")
+    assert language.preferred(app) == "en"
+    assert app.encrypt_btn.cget("text") == "Encrypt selection"
+
+
+def test_the_rows_are_worded_in_the_language_of_the_window(app, tmp_path):
+    (tmp_path / "damaged.mcz").write_bytes(b"MCYPHER1\x00\x02{\xff")
+    (tmp_path / "large.bin").write_bytes(bytes(1536))
+    app.workspace_dir = tmp_path
+    app.refresh()
+    app._passphrase_cache = "secret"
+    app.tree.selection_set(f"encrypted::{tmp_path / 'damaged.mcz'}")
+    app.decrypt_selection()
+    _choose(app, "View", "Language", "Portugu\u00eas (Brasil)")
+    assert [row[:4] for row in _rows(app.tree)] == [
+        ("  large.bin", "n\u00e3o criptografado", "1,5 KB", ""),
+        ("  damaged.mcz", "criptografado", "12 B", "ileg\u00edvel"),
+    ]
+    reason = "arquivo criptografado ileg\u00edvel: O cabe\u00e7alho n\u00e3o \u00e9 um JSON v\u00e1lido."
+    assert _rows(app.results) == [("  damaged.mcz", "ignorado", reason)]
+
+
+def test_the_answer_to_an_existing_output_does_not_depend_on_the_language(app):
+    _choose(app, "View", "Language", "Portugu\u00eas (Brasil)")
+    (box,) = [w for w in _inside(app) if isinstance(w, ttk.Combobox)]
+    assert box.get() == "Perguntar"
+    chosen = {}
+    for index, label in enumerate(box.cget("values")):
+        box.current(index)
+        box.event_generate("<<ComboboxSelected>>")
+        chosen[label] = app.collision_choice.get()
+    assert chosen == {
+        "Perguntar": "ask", "Manter os dois": "rename", "Substituir": "overwrite",
+        "Ignorar": "skip", "Indicar erro": "error",
+    }
 
 
 def _labels_showing(widget, image) -> list:

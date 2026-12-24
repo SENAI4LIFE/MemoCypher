@@ -30,7 +30,8 @@ from ..keys import (
     read_key_ref,
 )
 from ..scanner import FileEntry, Workspace
-from . import dialogs, dnd, icons
+from . import dialogs, dnd, icons, language
+from .language import tr
 from .theme import LG, MD, SM, XS, make_theme
 from .widgets import Card, SegmentedControl, Toast
 
@@ -58,6 +59,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.minsize(940, 600)
         self.geometry("1180x760")
 
+        self.language = tk.StringVar(value=language.preferred(self))
+        language.use(self, self.language.get())
         self.mode = "dark"
         self.theme = make_theme(self, self.mode)
         self.theme.apply(self)
@@ -97,7 +100,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.createcommand("::tk::mac::Quit", self._on_close)
 
     def _build(self) -> None:
-        """Fill the window. Everything on it is made again when its look changes."""
+        """Fill the window. All of it is made again for other colours or another language."""
 
         for child in self.winfo_children():
             child.destroy()
@@ -113,29 +116,43 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def _build_menu(self) -> None:
         menubar = tk.Menu(self)
         file_menu = tk.Menu(menubar, tearoff=0)
-        file_menu.add_command(label="Open workspace...", accelerator="Ctrl+O", command=self.choose_workspace)
-        file_menu.add_command(label="Add files...", accelerator="Ctrl+I", command=self.browse_files)
-        file_menu.add_command(label="Add folder...", command=self.browse_folder)
-        file_menu.add_command(label="Refresh", accelerator="F5", command=self.refresh)
+        file_menu.add_command(label=tr("Open workspace..."), accelerator="Ctrl+O", command=self.choose_workspace)
+        file_menu.add_command(label=tr("Add files..."), accelerator="Ctrl+I", command=self.browse_files)
+        file_menu.add_command(label=tr("Add folder..."), command=self.browse_folder)
+        file_menu.add_command(label=tr("Refresh"), accelerator="F5", command=self.refresh)
         file_menu.add_separator()
-        file_menu.add_command(label="Quit", accelerator="Ctrl+Q", command=self._on_close)
-        menubar.add_cascade(label="File", menu=file_menu)
+        file_menu.add_command(label=tr("Quit"), accelerator="Ctrl+Q", command=self._on_close)
+        menubar.add_cascade(label=tr("File"), menu=file_menu)
 
         keys_menu = tk.Menu(menubar, tearoff=0)
-        keys_menu.add_command(label="Generate key file...", accelerator="Ctrl+G", command=self.generate_key)
-        keys_menu.add_command(label="Copy key id of selection", command=self.copy_key_id)
-        keys_menu.add_command(label="Identify key for selection", command=self.identify_selection)
-        menubar.add_cascade(label="Keys", menu=keys_menu)
+        keys_menu.add_command(label=tr("Generate key file..."), accelerator="Ctrl+G", command=self.generate_key)
+        keys_menu.add_command(label=tr("Copy key id of selection"), command=self.copy_key_id)
+        keys_menu.add_command(label=tr("Identify key for selection"), command=self.identify_selection)
+        menubar.add_cascade(label=tr("Keys"), menu=keys_menu)
 
         view_menu = tk.Menu(menubar, tearoff=0)
-        view_menu.add_command(label="Toggle light / dark", command=self.toggle_mode)
-        menubar.add_cascade(label="View", menu=view_menu)
+        view_menu.add_command(label=tr("Toggle light / dark"), command=self.toggle_mode)
+        language_menu = tk.Menu(view_menu, tearoff=0)
+        for code, name in language.LANGUAGES.items():
+            language_menu.add_radiobutton(
+                label=name, value=code, variable=self.language, command=self._change_language
+            )
+        view_menu.add_cascade(label=tr("Language"), menu=language_menu)
+        menubar.add_cascade(label=tr("View"), menu=view_menu)
 
         help_menu = tk.Menu(menubar, tearoff=0)
-        help_menu.add_command(label="Project page", command=lambda: webbrowser.open("https://github.com/SENAI4LIFE/MemoCypher"))
-        help_menu.add_command(label="About", command=lambda: dialogs.show_about(self, self.theme))
-        menubar.add_cascade(label="Help", menu=help_menu)
+        help_menu.add_command(label=tr("Project page"), command=lambda: webbrowser.open("https://github.com/SENAI4LIFE/MemoCypher"))
+        help_menu.add_command(label=tr("About"), command=lambda: dialogs.show_about(self, self.theme))
+        menubar.add_cascade(label=tr("Help"), menu=help_menu)
         self.config(menu=menubar)
+
+    def _change_language(self) -> None:
+        """Switch at once, or at the next start if a run is going on."""
+
+        language.remember(self.language.get())
+        if not self._busy():
+            language.use(self, self.language.get())
+            self._build()
 
     def _build_toolbar(self) -> None:
         bar = ttk.Frame(self, padding=(LG, MD, LG, SM))
@@ -151,19 +168,19 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.search_var.trace_add("write", lambda *_: self._populate())
         search = ttk.Entry(right, textvariable=self.search_var, width=26)
         search.pack(side="left")
-        _placeholder(search, "Search files...")
+        _placeholder(search, tr("Search files..."))
         self.search_entry = search
-        ttk.Button(right, text="Clear", style="Ghost.TButton", command=lambda: self.search_var.set("")).pack(side="left", padx=(XS, 0))
+        ttk.Button(right, text=tr("Clear"), style="Ghost.TButton", command=lambda: self.search_var.set("")).pack(side="left", padx=(XS, 0))
 
         wsrow = ttk.Frame(self, padding=(LG, 0, LG, SM))
         wsrow.pack(fill="x")
-        ttk.Label(wsrow, text="Workspace", style="Muted.TLabel").pack(side="left", padx=(0, SM))
+        ttk.Label(wsrow, text=tr("Workspace"), style="Muted.TLabel").pack(side="left", padx=(0, SM))
         self.ws_var = tk.StringVar(value=str(self.workspace_dir))
         entry = ttk.Entry(wsrow, textvariable=self.ws_var)
         entry.pack(side="left", fill="x", expand=True)
         entry.bind("<Return>", lambda _e: self._set_workspace_from_entry())
-        ttk.Button(wsrow, text="Open", style="Ghost.TButton", command=self.choose_workspace).pack(side="left", padx=(SM, 0))
-        ttk.Button(wsrow, text="Refresh", style="Ghost.TButton", command=self.refresh).pack(side="left", padx=(XS, 0))
+        ttk.Button(wsrow, text=tr("Open"), style="Ghost.TButton", command=self.choose_workspace).pack(side="left", padx=(SM, 0))
+        ttk.Button(wsrow, text=tr("Refresh"), style="Ghost.TButton", command=self.refresh).pack(side="left", padx=(XS, 0))
 
     def _build_body(self) -> None:
         body = ttk.Frame(self, padding=(LG, 0, LG, 0))
@@ -176,7 +193,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.segments = SegmentedControl(
             filters,
             self.theme,
-            [("all", "All"), ("plaintext", "Plaintext"), ("encrypted", "Encrypted"), ("keyfile", "Keys")],
+            [("all", tr("All")), ("plaintext", tr("Plaintext")), ("encrypted", tr("Encrypted")), ("keyfile", tr("Keys"))],
             command=self._on_filter,
             initial=self.view_filter,
         )
@@ -191,11 +208,11 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
         columns = ("type", "size", "detail", "modified")
         tree = ttk.Treeview(list_wrap, columns=columns, selectmode="extended")
-        tree.heading("#0", text="Name", command=lambda: self._sort_by("name"))
-        tree.heading("type", text="Type", command=lambda: self._sort_by("type"))
-        tree.heading("size", text="Size", command=lambda: self._sort_by("size"))
-        tree.heading("detail", text="Status")
-        tree.heading("modified", text="Modified", command=lambda: self._sort_by("modified"))
+        tree.heading("#0", text=tr("Name"), command=lambda: self._sort_by("name"))
+        tree.heading("type", text=tr("Type"), command=lambda: self._sort_by("type"))
+        tree.heading("size", text=tr("Size"), command=lambda: self._sort_by("size"))
+        tree.heading("detail", text=tr("Status"))
+        tree.heading("modified", text=tr("Modified"), command=lambda: self._sort_by("modified"))
         tree.column("#0", width=260, minwidth=140, stretch=True)
         tree.column("type", width=78, minwidth=64, anchor="center", stretch=False)
         tree.column("size", width=74, minwidth=60, anchor="e", stretch=False)
@@ -233,12 +250,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         col.grid(row=1, column=1, rowspan=1, sticky="ns")
         body.columnconfigure(1, weight=0)
 
-        cred = Card(col, self.theme, "Credential", self.theme.c("accent"))
+        cred = Card(col, self.theme, tr("Credential"), self.theme.c("accent"))
         cred.pack(fill="x", pady=(0, SM))
         self.cred_segments = SegmentedControl(
             cred.body,
             self.theme,
-            [("passphrase", "Passphrase"), ("keyfile", "Key file")],
+            [("passphrase", tr("Passphrase")), ("keyfile", tr("Key file"))],
             command=self._on_cred_mode,
             initial=self.credential_mode,
         )
@@ -248,7 +265,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.cred_status = ttk.Label(self.pass_frame, style="CardMuted.TLabel")
         self.cred_status.pack(side="left")
         self._show_passphrase_state()
-        ttk.Button(self.pass_frame, text="Set...", style="Ghost.TButton", command=self.set_passphrase).pack(side="right")
+        ttk.Button(self.pass_frame, text=tr("Set..."), style="Ghost.TButton", command=self.set_passphrase).pack(side="right")
 
         self.key_frame = ttk.Frame(cred.body, style="Card.TFrame")
         krow = ttk.Frame(self.key_frame, style="Card.TFrame")
@@ -258,33 +275,41 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.key_info = ttk.Label(self.key_frame, style="CardMuted.TLabel", wraplength=260)
         self.key_info.pack(anchor="w", pady=(XS, 0))
         self._refresh_key_info()
-        ttk.Button(self.key_frame, text="Generate new key file...", style="Ghost.TButton", command=self.generate_key).pack(anchor="w", pady=(XS, 0))
+        ttk.Button(self.key_frame, text=tr("Generate new key file..."), style="Ghost.TButton", command=self.generate_key).pack(anchor="w", pady=(XS, 0))
         self._on_cred_mode(self.credential_mode)
 
-        enc = Card(col, self.theme, "Encrypt", self.theme.c("encrypted"))
+        enc = Card(col, self.theme, tr("Encrypt"), self.theme.c("encrypted"))
         enc.pack(fill="x", pady=(0, SM))
-        ttk.Label(enc.body, text="Each file becomes an .age file; a folder becomes one .zip.age file. Older key files write .mcz.", style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
-        self.encrypt_btn = ttk.Button(enc.body, text="Encrypt selection", style="Accent.TButton", command=self.encrypt_selection)
+        ttk.Label(enc.body, text=tr("Each file becomes an .age file; a folder becomes one .zip.age file. Older key files write .mcz."), style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
+        self.encrypt_btn = ttk.Button(enc.body, text=tr("Encrypt selection"), style="Accent.TButton", command=self.encrypt_selection)
         self.encrypt_btn.pack(fill="x")
 
-        dec = Card(col, self.theme, "Decrypt", self.theme.c("plain"))
+        dec = Card(col, self.theme, tr("Decrypt"), self.theme.c("plain"))
         dec.pack(fill="x", pady=(0, SM))
-        ttk.Label(dec.body, text="Selected .age and .mcz (or legacy .enc) files are restored.", style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
-        self.decrypt_btn = ttk.Button(dec.body, text="Decrypt selection", style="Accent.TButton", command=self.decrypt_selection)
+        ttk.Label(dec.body, text=tr("Selected .age and .mcz (or legacy .enc) files are restored."), style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
+        self.decrypt_btn = ttk.Button(dec.body, text=tr("Decrypt selection"), style="Accent.TButton", command=self.decrypt_selection)
         self.decrypt_btn.pack(fill="x")
 
-        opt = Card(col, self.theme, "Options")
+        opt = Card(col, self.theme, tr("Options"))
         opt.pack(fill="x")
-        ttk.Label(opt.body, text="If the output exists", style="CardMuted.TLabel").pack(anchor="w")
-        ttk.Combobox(
-            opt.body,
-            textvariable=self.collision_choice,
-            values=["ask", "rename", "overwrite", "skip", "error"],
-            state="readonly",
-        ).pack(fill="x", pady=(XS, SM))
+        ttk.Label(opt.body, text=tr("If the output exists"), style="CardMuted.TLabel").pack(anchor="w")
+        choices = {
+            "ask": tr("Ask"),
+            "rename": tr("Keep both"),
+            "overwrite": tr("Replace"),
+            "skip": tr("Skip"),
+            "error": tr("Report an error"),
+        }
+        box = ttk.Combobox(opt.body, values=list(choices.values()), state="readonly")
+        box.set(choices[self.collision_choice.get()])
+        box.bind(
+            "<<ComboboxSelected>>",
+            lambda _e: self.collision_choice.set(list(choices)[box.current()]),
+        )
+        box.pack(fill="x", pady=(XS, SM))
         ttk.Checkbutton(
             opt.body,
-            text="Delete each source after success",
+            text=tr("Delete each source after success"),
             variable=self.delete_after,
         ).pack(anchor="w")
 
@@ -293,13 +318,13 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.results_wrap.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(SM, LG))
         head = ttk.Frame(self.results_wrap, style="Card.TFrame")
         head.pack(fill="x")
-        ttk.Label(head, text="RESULTS", style="CardHead.TLabel").pack(side="left")
-        ttk.Button(head, text="Hide", style="Ghost.TButton", command=self._toggle_results).pack(side="right")
+        ttk.Label(head, text=tr("Results").upper(), style="CardHead.TLabel").pack(side="left")
+        ttk.Button(head, text=tr("Hide"), style="Ghost.TButton", command=self._toggle_results).pack(side="right")
         cols = ("result", "detail")
         self.results = ttk.Treeview(self.results_wrap, columns=cols, show="tree headings", height=5)
-        self.results.heading("#0", text="File")
-        self.results.heading("result", text="Result")
-        self.results.heading("detail", text="Detail")
+        self.results.heading("#0", text=tr("File"))
+        self.results.heading("result", text=tr("Result"))
+        self.results.heading("detail", text=tr("Detail"))
         self.results.column("#0", width=320)
         self.results.column("result", width=90, anchor="center", stretch=False)
         self.results.column("detail", width=420)
@@ -314,11 +339,11 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def _build_statusbar(self) -> None:
         bar = ttk.Frame(self, padding=(LG, SM))
         bar.pack(fill="x", side="bottom")
-        self.status_var = tk.StringVar(value="Ready")
+        self.status_var = tk.StringVar(value=tr("Ready"))
         ttk.Label(bar, textvariable=self.status_var, style="Muted.TLabel").pack(side="left")
-        self.cancel_btn = ttk.Button(bar, text="Cancel", style="Danger.TButton", command=self._cancel_batch)
+        self.cancel_btn = ttk.Button(bar, text=tr("Cancel"), style="Danger.TButton", command=self._cancel_batch)
         self.progress = ttk.Progressbar(bar, mode="determinate", length=240)
-        self.results_toggle = ttk.Button(bar, text="Results", style="Ghost.TButton", command=self._toggle_results)
+        self.results_toggle = ttk.Button(bar, text=tr("Results"), style="Ghost.TButton", command=self._toggle_results)
         self.results_toggle.pack(side="right")
 
     def _bind_keys(self) -> None:
@@ -347,7 +372,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.workspace_dir = candidate
             self.refresh()
         else:
-            self.toast.show("That path is not a folder.", "error")
+            self.toast.show(tr("That path is not a folder."), "error")
 
     def refresh(self) -> None:
         try:
@@ -355,12 +380,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 self.workspace_dir, key_search_roots=default_key_roots()
             )
         except MemocypherError as exc:
-            self.toast.show(str(exc), "error")
+            self.toast.show(tr(exc.message), "error")
             return
         self.ws_var.set(str(self.workspace.root))
         self._populate()
         if self.workspace.truncated:
-            self.toast.show("Listing truncated - very large folder.", "warning")
+            self.toast.show(tr("Listing truncated - very large folder."), "warning")
 
     def _on_filter(self, value: str) -> None:
         self.view_filter = value
@@ -379,7 +404,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._row_meta.clear()
 
         query = self.search_var.get().strip().lower()
-        if query == "search files...":
+        if query == tr("Search files...").lower():
             query = ""
         ws = self.workspace.filter(query) if query else self.workspace
 
@@ -400,7 +425,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             tree.insert(
                 "", "end", iid=iid, text=f"  {path.name}",
                 values=(
-                    "staged folder" if is_dir else "staged",
+                    tr("staged folder") if is_dir else tr("staged"),
                     "" if is_dir else _human_size(_safe_size(path)),
                     str(path.parent),
                     "",
@@ -410,6 +435,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self._row_meta[iid] = path
 
         key, reverse = self._sort_state
+        kinds = {
+            "folder": tr("folder"),
+            "plaintext": tr("plaintext"),
+            "encrypted": tr("encrypted"),
+            "keyfile": tr("key"),
+        }
         for kind, entries in buckets:
             for entry in _sorted_entries(entries, key, reverse):
                 iid = f"{kind}::{entry.path}"
@@ -417,7 +448,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 tree.insert(
                     "", "end", iid=iid, text=f"  {entry.name}",
                     values=(
-                        "folder" if is_folder else kind.replace("keyfile", "key"),
+                        kinds[kind],
                         "" if is_folder else _human_size(entry.size),
                         self._detail_for(entry, kind),
                         entry.modified_str,
@@ -428,28 +459,30 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
         shown = len(self._row_meta)
         total = len(ws.plaintext) + len(ws.encrypted) + len(ws.keyfiles) + len(ws.folders)
-        self.count_label.configure(text=f"{shown} shown / {total} in workspace")
+        self.count_label.configure(
+            text=tr("{shown} shown / {total} in workspace", shown=shown, total=total)
+        )
         self._sync_action_state()
 
     def _detail_for(self, entry: FileEntry, kind: str) -> str:
         if kind == "folder":
-            return f"{entry.child_count} item(s)"
+            return tr("{count} item(s)", count=entry.child_count)
         if kind == "encrypted":
             if entry.container_error:
-                return "unreadable"
+                return tr("unreadable")
             if entry.container is None:
-                return "legacy"
+                return tr("legacy")
             if entry.container.is_passphrase:
-                return "passphrase"
-            return "key ready" if entry.keys else "key missing"
+                return tr("passphrase")
+            return tr("key ready") if entry.keys else tr("key missing")
         if kind == "keyfile":
             (ref,) = entry.keys
             if ref.error:
-                return "invalid"
+                return tr("invalid")
             if ref.key_id:
                 short = ref.key_id[:8]
                 return f"{ref.label} ({short})" if ref.label else short
-            return "legacy key"
+            return tr("legacy key")
         return ""
 
     def _selection(self) -> list[FileEntry | Path]:
@@ -484,7 +517,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.key_frame.pack(fill="x")
 
     def set_passphrase(self) -> None:
-        value = dialogs.ask_passphrase(self, self.theme, confirm=True, title="Set passphrase")
+        value = dialogs.ask_passphrase(self, self.theme, confirm=True, title=tr("Set passphrase"))
         if value:
             self._passphrase_cache = value
             self._passphrase_proven = True
@@ -492,15 +525,16 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
     def _show_passphrase_state(self) -> None:
         if self._passphrase_cache is None:
-            self.cred_status.configure(text="Not set", foreground="")
+            self.cred_status.configure(text=tr("Not set"), foreground="")
         else:
-            self.cred_status.configure(text="Passphrase set", foreground=self.theme.c("success"))
+            color = self.theme.c("success")
+            self.cred_status.configure(text=tr("Passphrase set"), foreground=color)
 
     def browse_keyfile(self) -> None:
         chosen = filedialog.askopenfilename(
             parent=self,
             initialdir=str(self.workspace_dir),
-            filetypes=[("MemoCypher key", "*.mckey"), ("Legacy key", "*.key"), ("All files", "*.*")],
+            filetypes=[(tr("MemoCypher key"), "*.mckey"), (tr("Legacy key"), "*.key"), (tr("All files"), "*.*")],
         )
         if chosen:
             self.keyfile_path.set(chosen)
@@ -508,18 +542,20 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def _refresh_key_info(self) -> None:
         path = self.keyfile_path.get().strip()
         if not path:
-            self.key_info.configure(text="No key file selected", foreground=self.theme.c("muted"))
+            self.key_info.configure(text=tr("No key file selected"), foreground=self.theme.c("muted"))
             return
         ref = read_key_ref(Path(path))
         if ref.error:
-            self.key_info.configure(text=f"Invalid: {ref.error}", foreground=self.theme.c("danger"))
+            text = tr("Invalid: {reason}", reason=ref.error)
+            self.key_info.configure(text=text, foreground=self.theme.c("danger"))
         elif ref.key_id:
             text = f"id {format_key_id(ref.key_id)}"
             if ref.label:
                 text += f"\n{ref.label}"
             self.key_info.configure(text=text, foreground=self.theme.c("muted"))
         else:
-            self.key_info.configure(text="Legacy Fernet key (decrypt only)", foreground=self.theme.c("warning"))
+            text = tr("Legacy Fernet key (decrypt only)")
+            self.key_info.configure(text=text, foreground=self.theme.c("warning"))
 
     def _resolve_credential(self, *, for_encrypt: bool) -> Credential | None:
         """Return the selected credential, asking for a passphrase when needed.
@@ -531,12 +567,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if self.credential_mode == "keyfile":
             path = self.keyfile_path.get().strip()
             if not path:
-                self.toast.show("Choose a key file first.", "error")
+                self.toast.show(tr("Choose a key file first."), "error")
                 return None
             try:
                 return load_credential(Path(path))
             except KeyFileError as exc:
-                self.toast.show(str(exc), "error")
+                self.toast.show(tr(exc.message), "error")
                 return None
         if self._passphrase_cache is None or (for_encrypt and not self._passphrase_proven):
             value = dialogs.ask_passphrase(self, self.theme, confirm=for_encrypt)
@@ -561,13 +597,16 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             return
         targets = self._gather_encrypt_targets()
         if not targets:
-            self.toast.show("Select one or more plaintext files or folders.", "warning")
+            self.toast.show(tr("Select one or more plaintext files or folders."), "warning")
             return
         folders = [p for p in targets if p.is_dir()]
         if folders and not messagebox.askyesno(
-            "Encrypt folders",
-            f"{len(folders)} folder(s) will each be packed into a single "
-            "encrypted zip file. The original folders are kept.\n\nContinue?",
+            tr("Encrypt folders"),
+            tr(
+                "{count} folder(s) will each be packed into a single "
+                "encrypted zip file. The original folders are kept.\n\nContinue?",
+                count=len(folders),
+            ),
             parent=self,
         ):
             return
@@ -584,7 +623,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if policy is None:
             return
         jobs, skipped = planner(policy)
-        self._start_batch(jobs, skipped, verb="Encrypting")
+        self._start_batch(jobs, skipped, tr("Encrypting {count} file(s)...", count=len(jobs)))
 
     def decrypt_selection(self) -> None:
         if self._busy():
@@ -593,7 +632,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         targets += [p for p in self.staged if is_container_name(p)]
         targets = list(dict.fromkeys(targets))
         if not targets:
-            self.toast.show("Select one or more encrypted files.", "warning")
+            self.toast.show(tr("Select one or more encrypted files."), "warning")
             return
 
         legacy_targets = [p for p in targets if containers.is_legacy(p)]
@@ -620,22 +659,22 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if policy is None:
             return
         jobs, skipped = planner(policy)
-        self._start_batch(jobs, skipped, verb="Decrypting")
+        self._start_batch(jobs, skipped, tr("Decrypting {count} file(s)...", count=len(jobs)))
 
     def _ask_legacy_key(self, sample: Path) -> bytes | None:
         sibling = sample.with_suffix(".key")
         chosen = filedialog.askopenfilename(
-            parent=self, title="Select the legacy .key file",
+            parent=self, title=tr("Select the legacy .key file"),
             initialdir=str(sample.parent),
             initialfile=sibling.name if sibling.exists() else "",
-            filetypes=[("Legacy key", "*.key"), ("All files", "*.*")],
+            filetypes=[(tr("Legacy key"), "*.key"), (tr("All files"), "*.*")],
         )
         if not chosen:
             return None
         try:
             return load_legacy_fernet_key(Path(chosen))
         except OSError as exc:
-            self.toast.show(f"Could not read key: {exc}", "error")
+            self.toast.show(tr("Could not read key: {error}", error=exc), "error")
             return None
 
     def _decide_policy(self, planner) -> CollisionPolicy | None:
@@ -650,18 +689,19 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
     def _busy(self) -> bool:
         if self.runner and self.runner.is_alive():
-            self.toast.show("An operation is already running.", "warning")
+            self.toast.show(tr("An operation is already running."), "warning")
             return True
         return False
 
-    def _start_batch(self, jobs, skipped, *, verb: str) -> None:
+    def _start_batch(self, jobs, skipped, status: str) -> None:
         if not jobs:
             if skipped:
                 self._clear_results()
                 self._report_skipped(skipped)
-                self.toast.show(f"Nothing to do - {len(skipped)} skipped.", "warning")
+                text = tr("Nothing to do - {count} skipped.", count=len(skipped))
+                self.toast.show(text, "warning")
             else:
-                self.toast.show("Nothing to do.", "info")
+                self.toast.show(tr("Nothing to do."), "info")
             return
         self._batch_total = max(sum(j.total_bytes for j in jobs), 1)
         self._batch_done_bytes = 0
@@ -669,7 +709,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.progress.configure(value=0, maximum=100)
         self.progress.pack(side="right", padx=(SM, SM))
         self.cancel_btn.pack(side="right", padx=(SM, 0))
-        self.status_var.set(f"{verb} {len(jobs)} file(s)...")
+        self.status_var.set(status)
         self.encrypt_btn.state(["disabled"])
         self.decrypt_btn.state(["disabled"])
         self.runner = BatchRunner(jobs, skipped=skipped)
@@ -678,7 +718,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def _cancel_batch(self) -> None:
         if self.runner:
             self.runner.cancel()
-            self.status_var.set("Cancelling...")
+            self.status_var.set(tr("Cancelling..."))
 
     def _poll_events(self) -> None:
         runner = self.runner
@@ -696,7 +736,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
     def _handle_event(self, event) -> None:
         if isinstance(event, ItemStarted):
-            self.status_var.set(f"Working on {event.job.src.name}")
+            self.status_var.set(tr("Working on {name}", name=event.job.src.name))
         elif isinstance(event, ItemProgress):
             done = self._batch_done_bytes + min(event.done_bytes, event.total_bytes or event.done_bytes)
             self.progress.configure(value=min(100.0, done / self._batch_total * 100))
@@ -711,7 +751,10 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.progress.pack_forget()
         self.cancel_btn.pack_forget()
         self._report_skipped(summary.skipped)
-        msg = f"{summary.ok_count} done, {summary.failed_count} failed, {summary.skipped_count} skipped"
+        msg = tr(
+            "{done} done, {failed} failed, {skipped} skipped",
+            done=summary.ok_count, failed=summary.failed_count, skipped=summary.skipped_count,
+        )
         self.status_var.set(msg)
         kind = "success" if summary.success and not summary.skipped else ("error" if summary.failed_count else "warning")
         self.toast.show(msg, kind)
@@ -736,10 +779,13 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self._report(skip.path.name, ItemStatus.SKIPPED, skip.reason)
 
     def _show_outcome(self, name: str, status: ItemStatus, reason: str) -> None:
-        tag = status.value if status in (ItemStatus.OK, ItemStatus.FAILED) else "skipped"
-        self.results.insert(
-            "", "end", text=f"  {name}", values=(status.value, reason), tags=(tag,)
-        )
+        word, tag = {
+            ItemStatus.OK: (tr("ok"), "ok"),
+            ItemStatus.FAILED: (tr("failed"), "failed"),
+            ItemStatus.SKIPPED: (tr("skipped"), "skipped"),
+            ItemStatus.CANCELLED: (tr("cancelled"), "skipped"),
+        }[status]
+        self.results.insert("", "end", text=f"  {name}", values=(word, tr(reason)), tags=(tag,))
 
     def _clear_results(self) -> None:
         """Empty the list of results for a new run, and bring it into view."""
@@ -759,7 +805,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def generate_key(self) -> None:
         ref = dialogs.generate_key_dialog(self, self.theme, self.workspace_dir)
         if ref:
-            self.toast.show(f"Key file created - id {format_key_id(ref.key_id or '')}", "success")
+            key_id = format_key_id(ref.key_id or "")
+            self.toast.show(tr("Key file created - id {key_id}", key_id=key_id), "success")
             if self.credential_mode == "keyfile":
                 self.keyfile_path.set(str(ref.path))
             self.refresh()
@@ -769,40 +816,39 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             if isinstance(meta, FileEntry) and meta.key_id:
                 self.clipboard_clear()
                 self.clipboard_append(meta.key_id)
-                self.toast.show(f"Copied key id {format_key_id(meta.key_id)}", "success")
+                key_id = format_key_id(meta.key_id)
+                self.toast.show(tr("Copied key id {key_id}", key_id=key_id), "success")
                 return
-        self.toast.show("Select an encrypted file or key with an id.", "warning")
+        self.toast.show(tr("Select an encrypted file or key with an id."), "warning")
 
     def identify_selection(self) -> None:
         entries = [m for m in self._selection() if isinstance(m, FileEntry) and m.kind == "encrypted"]
         if not entries:
-            self.toast.show("Select an encrypted file.", "warning")
+            self.toast.show(tr("Select an encrypted file."), "warning")
             return
         store = KeyStore()
         store.add_root(self.workspace_dir, recursive=True)
         for extra in default_key_roots():
             store.add_root(extra, recursive=False)
         store.scan()
-        lines = []
-        for entry in entries:
-            if entry.container_error:
-                lines.append(f"{entry.name}: {entry.container_error}")
-                continue
-            if entry.container is None:
-                lines.append(f"{entry.name}: legacy container, decrypt with its .key")
-                continue
-            if entry.container.is_passphrase:
-                lines.append(f"{entry.name}: needs its passphrase")
-                continue
-            matches = store.match(entry.container)
-            if matches:
-                lines.append(f"{entry.name}: {', '.join(str(m.path) for m in matches)}")
-            elif entry.container.key_id:
-                wanted = format_key_id(entry.container.key_id)
-                lines.append(f"{entry.name}: no key file found for id {wanted}")
-            else:
-                lines.append(f"{entry.name}: no key file found that opens it")
-        messagebox.showinfo("Identify key", "\n\n".join(lines), parent=self)
+        lines = [f"{entry.name}: {self._describe_key(entry, store)}" for entry in entries]
+        messagebox.showinfo(tr("Identify key"), "\n\n".join(lines), parent=self)
+
+    @staticmethod
+    def _describe_key(entry: FileEntry, store: KeyStore) -> str:
+        if entry.container_error:
+            return tr(entry.container_error)
+        if entry.container is None:
+            return tr("legacy container, decrypt with its .key")
+        if entry.container.is_passphrase:
+            return tr("needs its passphrase")
+        matches = store.match(entry.container)
+        if matches:
+            return ", ".join(str(m.path) for m in matches)
+        if entry.container.key_id:
+            key_id = format_key_id(entry.container.key_id)
+            return tr("no key file found for id {key_id}", key_id=key_id)
+        return tr("no key file found that opens it")
 
     def browse_files(self) -> None:
         chosen = filedialog.askopenfilenames(parent=self, initialdir=str(self.workspace_dir))
@@ -821,7 +867,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 added += 1
         if added:
             self._populate()
-            self.toast.show(f"Added {added} item(s) to the working set.", "info")
+            text = tr("Added {count} item(s) to the working set.", count=added)
+            self.toast.show(text, "info")
 
     def _on_drop(self, paths: list[str]) -> None:
         added = 0
@@ -832,7 +879,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
                 added += 1
         if added:
             self._populate()
-            self.toast.show(f"Added {added} item(s). Folders encrypt as one archive.", "info")
+            text = tr("Added {count} item(s). Folders encrypt as one archive.", count=added)
+            self.toast.show(text, "info")
 
     def _unstage_selection(self) -> None:
         removed = 0
@@ -858,16 +906,16 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         menu = tk.Menu(self, tearoff=0)
         paths = self._selected_paths()
         if paths and all(is_container_name(p) for p in paths):
-            menu.add_command(label="Decrypt", command=self.decrypt_selection)
-            menu.add_command(label="Identify key", command=self.identify_selection)
+            menu.add_command(label=tr("Decrypt"), command=self.decrypt_selection)
+            menu.add_command(label=tr("Identify key"), command=self.identify_selection)
         elif paths:
-            menu.add_command(label="Encrypt", command=self.encrypt_selection)
-        menu.add_command(label="Copy key id", command=self.copy_key_id)
+            menu.add_command(label=tr("Encrypt"), command=self.encrypt_selection)
+        menu.add_command(label=tr("Copy key id"), command=self.copy_key_id)
         menu.add_separator()
-        menu.add_command(label="Reveal in file manager", command=self._reveal_selection)
+        menu.add_command(label=tr("Reveal in file manager"), command=self._reveal_selection)
         if any(isinstance(self._row_meta.get(i), Path) for i in self.tree.selection()):
-            menu.add_command(label="Remove from working set", command=self._unstage_selection)
-        menu.add_command(label="Refresh", command=self.refresh)
+            menu.add_command(label=tr("Remove from working set"), command=self._unstage_selection)
+        menu.add_command(label=tr("Refresh"), command=self.refresh)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -909,8 +957,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if self._closing or not (self.runner and self.runner.is_alive()):
             self.destroy()
             return
-        question = "An operation is running. Stop it and quit?"
-        if messagebox.askyesno("Quit", question, parent=self):
+        question = tr("An operation is running. Stop it and quit?")
+        if messagebox.askyesno(tr("Quit"), question, parent=self):
             self._closing = True
             self._cancel_batch()
 
@@ -929,11 +977,11 @@ def _human_size(size: int) -> str:
     step = 1024.0
     if size < step:
         return f"{size} B"
-    for unit in ("KB", "MB", "GB", "TB"):
+    for unit in ("KB", "MB", "GB", "TB", "PB"):
         size /= step
-        if size < step:
-            return f"{size:.1f} {unit}"
-    return f"{size:.1f} PB"
+        if size < step or unit == "PB":
+            break
+    return f"{size:.1f} {unit}".replace(".", tr("."))
 
 
 def _safe_size(path: Path) -> int:

@@ -90,6 +90,10 @@ window. On Linux it needs an X11 display (Wayland desktops provide one through
 XWayland); without a display the command prints an error and exits with status
 1. *Reveal in file manager* uses `xdg-open` on Linux.
 
+The window is in English or in Brazilian Portuguese. It starts in the language
+of the system. **View > Language** changes it at once and keeps the choice in
+`~/.memocypher/settings.json`. The command line is in English.
+
 1. Set the **workspace** to the folder you want to work in. Its contents are
    listed and grouped as folders, plaintext, encrypted and key files.
 2. Choose a **credential**: set a passphrase, or select a `.mckey` key file
@@ -200,8 +204,10 @@ memocypher/
   scanner.py    Scan a workspace into folder / plaintext / encrypted / key rows.
   batch.py      Plan jobs with collisions resolved up front, then run them with
                 progress events and cancellation. Threaded wrapper for the GUI.
+  messages.py   Texts for the user that keep their parts, to be translated.
   cli.py        argparse command-line interface.
-  gui/          Tkinter application: theme tokens, widgets, dialogs, drag-drop, icons.
+  gui/          Tkinter application: theme tokens, widgets, dialogs, drag-drop,
+                icons, and the texts in Portuguese.
 ```
 
 ### File formats
