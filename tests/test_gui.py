@@ -16,8 +16,8 @@ import pytest
 tk = pytest.importorskip("tkinter")
 ttk = pytest.importorskip("tkinter.ttk")
 
-from memocypher import keys  # noqa: E402
-from memocypher.gui import icons  # noqa: E402
+from memocypher import crypto, keys  # noqa: E402
+from memocypher.gui import dialogs, icons  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
 
@@ -120,6 +120,56 @@ def test_gui_encrypt_then_decrypt_roundtrip(app, tmp_path):
 
     assert (tmp_path / "one (2).txt").read_text() == "hello gui"
     assert (tmp_path / "two (2).bin").read_bytes() == (tmp_path / "two.bin").read_bytes()
+
+
+def test_gui_asks_again_after_a_wrong_passphrase(app, tmp_path, monkeypatch, fast_scrypt):
+    (tmp_path / "note.txt").write_text("hello again")
+    container = tmp_path / "note.txt.mcz"
+    credential = crypto.PassphraseCredential("right", fast_scrypt)
+    crypto.encrypt_file(tmp_path / "note.txt", container, credential)
+    (tmp_path / "note.txt").unlink()
+    typed = iter(["wrong", "right"])
+    monkeypatch.setattr(dialogs, "ask_passphrase", lambda *a, **k: next(typed))
+
+    app.workspace_dir = tmp_path
+    app.refresh()
+    for status in ("Not set", "Passphrase set"):
+        app.tree.selection_set(f"encrypted::{container}")
+        app.decrypt_selection()
+        assert _pump(app, lambda: app.runner is None)
+        assert app.cred_status.cget("text") == status
+    assert (tmp_path / "note.txt").read_text() == "hello again"
+
+    (tmp_path / "more.txt").write_text("sealed with the passphrase that worked")
+    app.refresh()
+    app.tree.selection_set(f"plaintext::{tmp_path / 'more.txt'}")
+    app.encrypt_selection()
+    assert _pump(app, lambda: app.runner is None)
+    assert (tmp_path / "more.txt.mcz").is_file()
+
+
+def test_gui_encrypts_only_with_a_passphrase_it_can_trust(
+    app, tmp_path, monkeypatch, fast_scrypt
+):
+    right = crypto.PassphraseCredential("right", fast_scrypt)
+    for name in ("note.txt", "diary.txt"):
+        (tmp_path / name).write_text(name)
+    container = tmp_path / "note.txt.mcz"
+    crypto.encrypt_file(tmp_path / "note.txt", container, right)
+    monkeypatch.setattr(
+        dialogs, "ask_passphrase", lambda *a, confirm, **k: "right" if confirm else "mistyped"
+    )
+    monkeypatch.setattr(dialogs, "ask_collision_policy", lambda *a, **k: None)
+
+    app.workspace_dir = tmp_path
+    app.refresh()
+    app.tree.selection_set(f"encrypted::{container}")
+    app.decrypt_selection()
+    app.tree.selection_set(f"plaintext::{tmp_path / 'diary.txt'}")
+    app.encrypt_selection()
+    assert _pump(app, lambda: app.runner is None)
+    crypto.decrypt_file(tmp_path / "diary.txt.mcz", tmp_path / "back.txt", right)
+    assert (tmp_path / "back.txt").read_text() == "diary.txt"
 
 
 def test_gui_encrypt_folder_as_archive(app, tmp_path, monkeypatch):

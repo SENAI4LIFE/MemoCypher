@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import archive, crypto, fsops
 from .crypto import Credential
-from .errors import CancelledError, CollisionError, MemocypherError
+from .errors import CancelledError, CollisionError, MemocypherError, WrongCredentialError
 
 
 class JobKind(str, enum.Enum):
@@ -74,6 +74,7 @@ class ItemResult:
     message: str = ""
     elapsed: float = 0.0
     skipped: list[Skipped] = field(default_factory=list)
+    wrong_credential: bool = False
 
     @property
     def ok(self) -> bool:
@@ -397,7 +398,8 @@ def _run_one(job: Job, index: int, emit: EventFn, cancel_check) -> ItemResult:
     except CancelledError:
         return ItemResult(job, ItemStatus.CANCELLED, "cancelled")
     except MemocypherError as exc:
-        return ItemResult(job, ItemStatus.FAILED, str(exc))
+        wrong = isinstance(exc, WrongCredentialError)
+        return ItemResult(job, ItemStatus.FAILED, str(exc), wrong_credential=wrong)
     except OSError as exc:
         return ItemResult(job, ItemStatus.FAILED, f"filesystem error: {exc}")
     except Exception as exc:  # noqa: BLE001 - last-resort guard for the batch

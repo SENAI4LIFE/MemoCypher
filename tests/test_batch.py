@@ -120,6 +120,7 @@ def test_wrong_credential_fails_that_item_only(tmp_path):
     jobs, _ = batch.plan_decrypt([enc], cred_b, out_dir=tmp_path / "out")
     summary = batch.run(jobs)
     assert summary.failed_count == 1
+    assert summary.results[0].wrong_credential
     assert not (tmp_path / "out" / "x").exists()
 
 

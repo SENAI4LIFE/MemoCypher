@@ -65,6 +65,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.credential: Credential | None = None
         self.credential_mode = "passphrase"
         self._passphrase_cache: str | None = None
+        self._passphrase_proven = False
         self.keyfile_path = tk.StringVar()
         self.collision_choice = tk.StringVar(value="ask")
         self.delete_after = tk.BooleanVar(value=False)
@@ -470,6 +471,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         value = dialogs.ask_passphrase(self, self.theme, confirm=True, title="Set passphrase")
         if value:
             self._passphrase_cache = value
+            self._passphrase_proven = True
             self.cred_status.configure(text="Passphrase set", foreground=self.theme.c("success"))
 
     def browse_keyfile(self) -> None:
@@ -498,6 +500,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.key_info.configure(text="Legacy Fernet key (decrypt only)", foreground=self.theme.c("warning"))
 
     def _resolve_credential(self, *, for_encrypt: bool) -> Credential | None:
+        """Return the selected credential, asking for a passphrase when needed.
+
+        A passphrase typed once, to decrypt, may be mistyped. Until a file has
+        accepted it, nothing is encrypted with it: it is asked for again, twice.
+        """
+
         if self.credential_mode == "keyfile":
             path = self.keyfile_path.get().strip()
             if not path:
@@ -508,11 +516,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             except KeyFileError as exc:
                 self.toast.show(str(exc), "error")
                 return None
-        if self._passphrase_cache is None:
+        if self._passphrase_cache is None or (for_encrypt and not self._passphrase_proven):
             value = dialogs.ask_passphrase(self, self.theme, confirm=for_encrypt)
             if not value:
                 return None
             self._passphrase_cache = value
+            self._passphrase_proven = for_encrypt
             self.cred_status.configure(text="Passphrase set", foreground=self.theme.c("success"))
         return PassphraseCredential(self._passphrase_cache)
 
@@ -688,6 +697,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.status_var.set(msg)
         kind = "success" if summary.success and not summary.skipped else ("error" if summary.failed_count else "warning")
         self.toast.show(msg, kind)
+        tried = [r for r in summary.results if isinstance(r.job.credential, PassphraseCredential)]
+        if any(r.ok for r in tried):
+            self._passphrase_proven = True
+        if any(r.wrong_credential for r in tried):
+            self._passphrase_cache = None
+            self.cred_status.configure(text="Not set", foreground="")
         self.staged.clear()
         self.runner = None
         self.refresh()
