@@ -20,7 +20,7 @@ from ..batch import (
 )
 from ..crypto import Credential, PassphraseCredential, format_key_id
 from ..errors import KeyFileError, MemocypherError
-from ..fsops import CollisionPolicy, is_container_name, is_legacy_container_name
+from ..fsops import CollisionPolicy, is_container_name
 from ..keys import (
     KeyStore,
     default_key_roots,
@@ -572,13 +572,10 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.toast.show("Select one or more encrypted files.", "warning")
             return
 
-        recognised = [p for p in targets if containers.looks_like_container(p)]
-        legacy_targets = [
-            p for p in targets if p not in recognised and is_legacy_container_name(p)
-        ]
+        legacy_targets = [p for p in targets if containers.is_legacy(p)]
 
         credential = None
-        if recognised:
+        if any(map(containers.looks_like_container, targets)):
             credential = self._resolve_credential(for_encrypt=False)
             if credential is None:
                 return
@@ -755,6 +752,9 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         store.scan()
         lines = []
         for entry in entries:
+            if entry.container_error:
+                lines.append(f"{entry.name}: {entry.container_error}")
+                continue
             if entry.container is None:
                 lines.append(f"{entry.name}: legacy container, decrypt with its .key")
                 continue

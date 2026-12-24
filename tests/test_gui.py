@@ -17,6 +17,8 @@ import pytest
 tk = pytest.importorskip("tkinter")
 ttk = pytest.importorskip("tkinter.ttk")
 
+from cryptography.fernet import Fernet  # noqa: E402
+
 from memocypher import agefile, containers, crypto, keys, stream  # noqa: E402
 from memocypher.gui import dialogs, icons  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
@@ -288,6 +290,28 @@ def test_gui_lists_the_other_files_beside_a_damaged_container(app, tmp_path):
         app.tree.item(i, "text").strip(): app.tree.set(i, "detail") for i in app.tree.get_children()
     }
     assert details == {"budget.csv": "", "damaged.mcz": "unreadable"}
+
+
+def test_gui_asks_for_the_key_of_a_legacy_container_only(app, tmp_path, monkeypatch):
+    key = Fernet.generate_key()
+    (tmp_path / "old.key").write_bytes(key)
+    (tmp_path / "old.txt.enc").write_bytes(Fernet(key).encrypt(b"payload"))
+    (tmp_path / "other.enc").write_bytes(b"Salted__")
+    asked = []
+
+    def choose(**options):
+        asked.append(options["initialfile"])
+        return str(tmp_path / "old.key")
+
+    monkeypatch.setattr("memocypher.gui.app.filedialog.askopenfilename", choose)
+    app.workspace_dir = tmp_path
+    app.refresh()
+    for name in ("other.enc", "old.txt.enc"):
+        app.tree.selection_set(f"encrypted::{tmp_path / name}")
+        app.decrypt_selection()
+        assert _pump(app, lambda: app.runner is None)
+    assert len(asked) == 1
+    assert (tmp_path / "old.txt").read_bytes() == b"payload"
 
 
 def test_gui_shows_which_files_have_their_key_at_hand(app, tmp_path, monkeypatch):

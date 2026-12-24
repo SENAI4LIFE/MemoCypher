@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from cryptography.fernet import Fernet
 
 from memocypher import containers, keys, scanner
 from memocypher.errors import MemocypherError
@@ -99,6 +100,16 @@ def test_scan_reports_an_unreadable_root(tmp_path, monkeypatch):
     monkeypatch.setattr(type(tmp_path), "iterdir", deny)
     with pytest.raises(MemocypherError, match="not readable"):
         scanner.scan(tmp_path)
+
+
+def test_a_legacy_container_is_listed_as_such(sample_tree):
+    (sample_tree / "old.enc").write_bytes(Fernet(Fernet.generate_key()).encrypt(b"payload"))
+    (sample_tree / "other.enc").write_bytes(b"Salted__")
+    entries = {e.name: e for e in scanner.scan(sample_tree).encrypted}
+    assert {name: e.cred_type for name, e in entries.items()} == {
+        "old.enc": "legacy", "other.enc": "unreadable"
+    }
+    assert not entries["old.enc"].container_error
 
 
 @pytest.mark.parametrize("content", [b"MCYPHER1\x00\x05not json", b"MCYPHER1\x00\x02{\xff"])

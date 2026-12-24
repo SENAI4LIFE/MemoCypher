@@ -300,7 +300,7 @@ def plan_decrypt(
         else:
             if legacy_key is None:
                 reason = "not a container that MemoCypher can read"
-                if fsops.is_legacy_container_name(src):
+                if containers.is_legacy(src):
                     reason = "legacy whole-file .enc container; pass a legacy .key"
                 skipped.append(Skipped(src, reason))
                 continue

@@ -56,11 +56,22 @@ def test_the_credential_decides_the_suffix_of_the_output(tmp_path, fast_scrypt, 
 
 
 def test_a_container_name_with_other_content_is_skipped(tmp_path, passphrase_credential):
-    notes = tmp_path / "notes.age"
-    notes.write_text("notes about the age of the house")
-    jobs, skipped = batch.plan_decrypt([notes], passphrase_credential)
+    contents = {
+        "notes.age": b"notes about the age of the house",
+        "other.enc": b"Salted__",
+        "old.enc": Fernet(Fernet.generate_key()).encrypt(b"payload"),
+    }
+    for name, content in contents.items():
+        (tmp_path / name).write_bytes(content)
+    jobs, skipped = batch.plan_decrypt(
+        [tmp_path / name for name in contents], passphrase_credential
+    )
     assert not jobs
-    assert [s.reason for s in skipped] == ["not a container that MemoCypher can read"]
+    assert [s.reason for s in skipped] == [
+        "not a container that MemoCypher can read",
+        "not a container that MemoCypher can read",
+        "legacy whole-file .enc container; pass a legacy .key",
+    ]
 
 
 def test_delete_source_only_on_success(tmp_path, keyfile_credential):

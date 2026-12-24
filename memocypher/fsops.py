@@ -297,10 +297,6 @@ def is_container_name(path: Path) -> bool:
     return Path(path).name.lower().endswith(CONTAINER_SUFFIXES + LEGACY_CONTAINER_SUFFIXES)
 
 
-def is_legacy_container_name(path: Path) -> bool:
-    return Path(path).name.lower().endswith(LEGACY_CONTAINER_SUFFIXES)
-
-
 def is_keyfile_name(path: Path) -> bool:
     return Path(path).name.lower().endswith((KEYFILE_SUFFIX, *LEGACY_KEYFILE_SUFFIXES))
 

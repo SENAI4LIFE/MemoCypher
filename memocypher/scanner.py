@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import fsops
-from .containers import Header, read_header
+from .containers import Header, is_legacy, read_header
 from .errors import MemocypherError
 from .keys import KeyRef, KeyStore, read_key_ref
 
@@ -149,7 +149,7 @@ def scan(
             try:
                 header = read_header(path)
             except (MemocypherError, OSError) as exc:
-                err = str(exc)
+                err = "" if is_legacy(path) else str(exc)
             ws.encrypted.append(
                 FileEntry(
                     path,

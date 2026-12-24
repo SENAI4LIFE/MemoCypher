@@ -22,6 +22,7 @@ from .stream import CancelFn, ProgressFn, SealingWriter, copy
 Header = agefile.Header | crypto.ContainerHeader
 
 _CHUNK_SIZE = 1024 * 1024
+_LEGACY_START = b"gAAAAA"
 
 
 def _format_of(source: BinaryIO) -> ContainerFormat | None:
@@ -38,6 +39,20 @@ def looks_like_container(path: os.PathLike | str) -> bool:
     try:
         with open(path, "rb") as source:
             return _format_of(source) is not None
+    except OSError:
+        return False
+
+
+def is_legacy(path: os.PathLike | str) -> bool:
+    """Whether a file is a whole-file Fernet container, the usual ``.enc``.
+
+    Such a file is a text that starts with a version number and a date, whose
+    first bytes do not change before the year 2106.
+    """
+
+    try:
+        with open(path, "rb") as source:
+            return source.read(len(_LEGACY_START)) == _LEGACY_START
     except OSError:
         return False
 
