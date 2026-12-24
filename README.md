@@ -15,10 +15,10 @@ Authenticated file encryption with a desktop GUI and a command-line interface.
 MemoCypher encrypts a file into a self-describing `.mcz` container, or packs a
 whole folder into one `.zip.mcz`. Each container is sealed with AES-256-GCM in a
 streaming construction, so files of any size are processed with constant memory
-and any truncation, reordering or modification of the ciphertext is detected
-before a single byte of plaintext is written. A credential is either a
-passphrase (stretched with scrypt) or a 256-bit key file that carries a stable
-key id.
+and any truncation, reordering or modification of the ciphertext is detected:
+the output file appears only after the last segment has been verified. A
+credential is either a passphrase (stretched with scrypt) or a 256-bit key file
+that carries a stable key id.
 
 ## Requirements
 
@@ -209,7 +209,7 @@ What MemoCypher provides:
 
 - **Confidentiality and integrity.** AES-256-GCM authenticates every segment.
   A wrong passphrase or key file, or any change to the header or ciphertext,
-  aborts decryption with an error and no plaintext output.
+  aborts decryption with an error and without an output file.
 - **Truncation resistance.** Removing, appending or reordering segments is
   detected, not silently accepted.
 - **Bounded memory.** Files stream a segment at a time; a multi-gigabyte file
@@ -227,7 +227,9 @@ What it deliberately does not claim:
 - **No secure erase of plaintext.** On SSDs (wear levelling, over-provisioning)
   and on journaling or copy-on-write filesystems, overwriting a file's visible
   blocks does not reliably destroy the data. MemoCypher does a normal delete
-  and nothing more. Protect data at rest with full-disk encryption.
+  and nothing more. Protect data at rest with full-disk encryption. The same
+  applies to the temporary file beside an output: decryption writes each
+  segment to it once verified, and deletes it if a later segment is damaged.
 - **No in-memory key protection.** Python cannot reliably zero secrets in
   memory, so no such guarantee is made.
 - **Metadata is not hidden.** A container reveals its size, that it is a

@@ -20,7 +20,7 @@ class IntegrityError(MemocypherError):
     """Authentication failed: the data was truncated, reordered or modified.
 
     Raised only after the credential has been accepted, so it always means the
-    ciphertext itself is damaged or tampered with. No plaintext is written.
+    ciphertext itself is damaged or tampered with. No output file is created.
     """
 
 

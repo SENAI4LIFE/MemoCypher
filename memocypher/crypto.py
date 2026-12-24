@@ -12,8 +12,10 @@ The body is a STREAM construction (the scheme used by Tink and age): a fresh
 into fixed-size segments, and each segment is sealed with AES-256-GCM under a
 nonce built from a random per-file prefix, the segment index, and a
 "final segment" flag. That flag, combined with the positional segment index,
-makes truncation, reordering and extension of the ciphertext detectable:
-tampering fails authentication and no plaintext is written.
+makes truncation, reordering and extension of the ciphertext detectable.
+A segment is written only after it has been authenticated, so what
+:func:`decrypt_stream` wrote before it failed is a correct beginning of the
+file, never altered data. :func:`decrypt_file` discards it.
 
 Two credential types feed the master key:
 

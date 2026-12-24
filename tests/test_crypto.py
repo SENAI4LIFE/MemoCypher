@@ -160,6 +160,16 @@ def test_truncation_of_final_segment_detected(keyfile_credential):
         _decrypt(truncated, keyfile_credential)
 
 
+def test_only_verified_segments_are_written_before_a_failure(keyfile_credential):
+    data = os.urandom(3 * SEGMENT)
+    blob = bytearray(_encrypt(data, keyfile_credential))
+    blob[-1] ^= 0x01
+    out = io.BytesIO()
+    with pytest.raises(IntegrityError):
+        crypto.decrypt_stream(io.BytesIO(bytes(blob)), out, keyfile_credential)
+    assert out.getvalue() == data[: 2 * SEGMENT]
+
+
 def test_segment_reorder_detected(keyfile_credential):
     blob = _encrypt(os.urandom(3 * SEGMENT), keyfile_credential)
     header = crypto.read_header(io.BytesIO(blob))
