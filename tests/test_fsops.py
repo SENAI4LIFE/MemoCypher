@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import contextlib
+import errno
 import os
+import stat
 from pathlib import Path
 
 import pytest
@@ -25,6 +28,72 @@ def test_atomic_writer_leaves_original_on_error(tmp_path):
         fh.write(b"partial")
         raise RuntimeError("boom")
     assert target.read_bytes() == b"original"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("step", ["flush", "close"])
+def test_atomic_writer_reports_an_error_the_system_delivers_late(tmp_path, monkeypatch, step):
+    def fail(*_args):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def fdopen(fd, mode, open_fd=os.fdopen):
+        handle = open_fd(fd, mode)
+        close = handle.close
+        handle.close = lambda: (close(), fail())
+        return handle
+
+    if step == "flush":
+        monkeypatch.setattr(fsops, "_fsync", fail)
+    else:
+        monkeypatch.setattr(os, "fdopen", fdopen)
+    target = tmp_path / "data.bin"
+    target.write_bytes(b"original")
+    with pytest.raises(OSError, match="No space left"), fsops.atomic_writer(target) as fh:
+        fh.write(b"new content")
+    assert target.read_bytes() == b"original"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX error codes")
+def test_only_a_filesystem_without_fsync_is_forgiven(tmp_path, monkeypatch):
+    def fail(code):
+        def fsync(_fd):
+            raise OSError(code, os.strerror(code))
+
+        monkeypatch.setattr(os, "fsync", fsync)
+
+    with open(tmp_path / "f", "wb") as fh:
+        fail(errno.EINVAL)
+        fsops._fsync(fh.fileno())
+        fail(errno.EIO)
+        with pytest.raises(OSError):
+            fsops._fsync(fh.fileno())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows system call")
+def test_a_failed_flush_names_its_cause_on_windows(tmp_path):
+    path = tmp_path / "f"
+    path.write_bytes(b"x")
+    with open(path, "rb") as read_only, pytest.raises(PermissionError):
+        fsops._fsync(read_only.fileno())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="only POSIX systems flush a folder")
+@pytest.mark.parametrize(
+    "code, reported", [(errno.EBADF, False), (errno.EACCES, False), (errno.EIO, True)]
+)
+def test_atomic_writer_when_the_folder_does_not_flush(tmp_path, monkeypatch, code, reported):
+    def fsync(fd, flush=os.fsync):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(code, os.strerror(code))
+        flush(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    target = tmp_path / "data.bin"
+    outcome = pytest.raises(OSError) if reported else contextlib.nullcontext()
+    with outcome, fsops.atomic_writer(target) as fh:
+        fh.write(b"complete")
+    assert target.read_bytes() == b"complete"
     assert list(tmp_path.iterdir()) == [target]
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import zipfile
 
@@ -45,6 +46,20 @@ def test_delete_source_only_on_success(tmp_path, keyfile_credential):
     batch.run(jobs)
     for p in sources:
         assert not p.exists()
+
+
+def test_source_is_kept_when_the_output_did_not_reach_the_disk(
+    tmp_path, keyfile_credential, monkeypatch
+):
+    def fail(_fd):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(fsops, "_fsync", fail)
+    src = _sources(tmp_path, 1)[0]
+    jobs, _ = batch.plan_encrypt([src], keyfile_credential, delete_source=True)
+    summary = batch.run(jobs)
+    assert summary.failed_count == 1
+    assert list(tmp_path.iterdir()) == [src]
 
 
 def test_one_failure_does_not_abort_batch(tmp_path, keyfile_credential):

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import errno
 import os
 import stat
 import tempfile
@@ -32,6 +33,11 @@ CONTAINER_SUFFIX = ".mcz"
 KEYFILE_SUFFIX = ".mckey"
 LEGACY_CONTAINER_SUFFIXES = (".enc",)
 LEGACY_KEYFILE_SUFFIXES = (".key",)
+
+_FSYNC_UNSUPPORTED = {errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP}
+_DIR_FSYNC_UNSUPPORTED = _FSYNC_UNSUPPORTED | {errno.EBADF, errno.EACCES, errno.EPERM}
+_ERROR_INVALID_FUNCTION = 1
+_ERROR_NOT_SUPPORTED = 50
 
 
 class CollisionPolicy(str, enum.Enum):
@@ -49,6 +55,10 @@ def atomic_writer(
 
     On a clean exit the temp file is flushed, fsynced and renamed onto ``path``.
     On any exception the temp file is removed and ``path`` is left untouched.
+    That includes a write error the system only reports at the end, so a caller
+    may delete the original once the block has finished. The one error that can
+    follow the rename is a folder that does not flush: the new file is then
+    complete and in place, but may not survive a power failure.
     """
 
     path = Path(path)
@@ -68,7 +78,8 @@ def atomic_writer(
         os.replace(tmp_path, path)
         _fsync_dir(directory)
     except BaseException:
-        handle.close()
+        with contextlib.suppress(OSError):
+            handle.close()
         with contextlib.suppress(OSError):
             tmp_path.unlink()
         raise
@@ -93,23 +104,49 @@ class _AtomicFile:
 
     def flush_and_sync(self) -> None:
         self._fh.flush()
-        with contextlib.suppress(OSError):
-            os.fsync(self._fh.fileno())
+        _fsync(self._fh.fileno())
 
-    def close(self) -> None:
-        with contextlib.suppress(Exception):
-            self._fh.close()
+
+def _fsync(fd: int) -> None:
+    """Force a file to disk, unless its filesystem has no such operation.
+
+    On Windows ``os.fsync`` reports every failure as a bad descriptor. The
+    system call is made directly there, to tell a drive that cannot do it from
+    one that failed.
+    """
+
+    if os.name != "nt":
+        try:
+            os.fsync(fd)
+        except OSError as exc:
+            if exc.errno not in _FSYNC_UNSUPPORTED:
+                raise
+        return
+
+    import ctypes
+    import msvcrt
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if not kernel32.FlushFileBuffers(ctypes.c_void_p(msvcrt.get_osfhandle(fd))):
+        code = ctypes.get_last_error()
+        if code not in (_ERROR_INVALID_FUNCTION, _ERROR_NOT_SUPPORTED):
+            raise ctypes.WinError(code)
 
 
 def _fsync_dir(directory: Path) -> None:
     if os.name != "posix":
         return
-    with contextlib.suppress(OSError):
+    try:
         fd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError as exc:
+        if exc.errno not in _DIR_FSYNC_UNSUPPORTED:
+            raise
+    finally:
+        os.close(fd)
 
 
 @dataclass
