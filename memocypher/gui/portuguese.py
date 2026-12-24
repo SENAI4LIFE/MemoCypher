@@ -61,17 +61,13 @@ TEXTS = {
     "No key file selected": "Nenhum arquivo de chave selecionado",
     "Invalid: {reason}": "Inválido: {reason}",
     "Legacy Fernet key (decrypt only)": "Chave Fernet antiga (só para descriptografar)",
-    "Generate new key file...": "Gerar novo arquivo de chave...",
+    "New...": "Novo...",
     "Encrypt": "Criptografar",
-    "Each file becomes an .age file; a folder becomes one .zip.age file. "
-    "Older key files write .mcz.": "Cada arquivo vira um .age; uma pasta vira um único "
-    ".zip.age. Arquivos de chave antigos gravam .mcz.",
     "Encrypt selection": "Criptografar seleção",
     "Decrypt": "Descriptografar",
-    "Selected .age and .mcz (or legacy .enc) files are restored.": "Restaura os arquivos .age "
-    "e .mcz selecionados (ou .enc antigos).",
     "Decrypt selection": "Descriptografar seleção",
-    "Options": "Opções",
+    "Each file becomes an .age file; a folder becomes one .zip.age file.": "Cada arquivo vira "
+    "um .age; uma pasta vira um único .zip.age.",
     "If the output exists": "Se a saída já existir",
     "Ask": "Perguntar",
     "Keep both": "Manter os dois",

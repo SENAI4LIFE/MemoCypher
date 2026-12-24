@@ -6,6 +6,7 @@ import contextlib
 import queue
 import sys
 import tkinter as tk
+import tkinter.font as tkfont
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -36,6 +37,8 @@ from .theme import LG, MD, SM, XS, make_theme
 from .widgets import Card, SegmentedControl, Toast
 
 _POLL_MS = 80
+_AROUND_THE_WINDOW = 110
+"""Height of the title bar, the menu and a taskbar together."""
 
 
 def launch() -> int:
@@ -56,8 +59,11 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
     def __init__(self) -> None:
         super().__init__()
         self.title("MemoCypher")
-        self.minsize(940, 600)
-        self.geometry("1180x760")
+        width, height = self.winfo_screenwidth(), self.winfo_screenheight() - _AROUND_THE_WINDOW
+        self.minsize(1000, 615)
+        self.geometry(
+            f"1180x{min(height, 760)}+{max(width - 1180, 0) // 2}+{max(height - 760, 0) // 2}"
+        )
 
         self.language = tk.StringVar(value=language.preferred(self))
         language.use(self, self.language.get())
@@ -108,8 +114,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.toast = Toast(self, self.theme)
         self._build_menu()
         self._build_toolbar()
-        self._build_body()
         self._build_statusbar()
+        self._build_body()
         self.workspace = workspace
         self._populate()
 
@@ -213,11 +219,14 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         tree.heading("size", text=tr("Size"), command=lambda: self._sort_by("size"))
         tree.heading("detail", text=tr("Status"))
         tree.heading("modified", text=tr("Modified"), command=lambda: self._sort_by("modified"))
-        tree.column("#0", width=260, minwidth=140, stretch=True)
-        tree.column("type", width=78, minwidth=64, anchor="center", stretch=False)
-        tree.column("size", width=74, minwidth=60, anchor="e", stretch=False)
+        kinds = (*self._kind_words().values(), tr("staged"), tr("staged folder"))
+        tree.column("#0", width=140, minwidth=140, stretch=True)
+        tree.column("type", width=self._fitting(tr("Type"), *kinds), anchor="center", stretch=False)
+        tree.column("size", width=self._fitting(tr("Size"), "1000.0 KB"), anchor="e", stretch=False)
         tree.column("detail", width=150, minwidth=90, stretch=False)
-        tree.column("modified", width=124, minwidth=96, anchor="center", stretch=False)
+        tree.column(
+            "modified", width=self._fitting("0000-00-00 00:00"), anchor="center", stretch=False
+        )
         vsb = ttk.Scrollbar(list_wrap, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=vsb.set)
         tree.grid(row=0, column=0, sticky="nsew")
@@ -245,10 +254,16 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._build_actions(body)
         self._build_results(body)
 
+    def _fitting(self, *texts: str) -> int:
+        """The width of a column that shows each of ``texts`` in full."""
+
+        font = tkfont.Font(self, self.theme.font())
+        return max(map(font.measure, texts)) + MD
+
     def _build_actions(self, body: ttk.Frame) -> None:
         col = ttk.Frame(body, padding=(LG, 0, 0, 0))
-        col.grid(row=1, column=1, rowspan=1, sticky="ns")
-        body.columnconfigure(1, weight=0)
+        col.grid(row=0, column=1, rowspan=3, sticky="ns")
+        self.actions = col
 
         cred = Card(col, self.theme, tr("Credential"), self.theme.c("accent"))
         cred.pack(fill="x", pady=(0, SM))
@@ -272,25 +287,23 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         krow.pack(fill="x")
         ttk.Entry(krow, textvariable=self.keyfile_path).pack(side="left", fill="x", expand=True)
         ttk.Button(krow, text="...", style="Ghost.TButton", width=3, command=self.browse_keyfile).pack(side="left", padx=(XS, 0))
-        self.key_info = ttk.Label(self.key_frame, style="CardMuted.TLabel", wraplength=260)
-        self.key_info.pack(anchor="w", pady=(XS, 0))
+        info = ttk.Frame(self.key_frame, style="Card.TFrame")
+        info.pack(fill="x", pady=(XS, 0))
+        ttk.Button(info, text=tr("New..."), style="Ghost.TButton", command=self.generate_key).pack(side="right", anchor="n")
+        self.key_info = ttk.Label(info, style="CardMuted.TLabel", wraplength=170)
+        self.key_info.pack(side="left")
         self._refresh_key_info()
-        ttk.Button(self.key_frame, text=tr("Generate new key file..."), style="Ghost.TButton", command=self.generate_key).pack(anchor="w", pady=(XS, 0))
         self._on_cred_mode(self.credential_mode)
 
-        enc = Card(col, self.theme, tr("Encrypt"), self.theme.c("encrypted"))
-        enc.pack(fill="x", pady=(0, SM))
-        ttk.Label(enc.body, text=tr("Each file becomes an .age file; a folder becomes one .zip.age file. Older key files write .mcz."), style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
-        self.encrypt_btn = ttk.Button(enc.body, text=tr("Encrypt selection"), style="Accent.TButton", command=self.encrypt_selection)
+        act = Card(col, self.theme)
+        act.pack(fill="x", pady=(0, SM))
+        self.encrypt_btn = ttk.Button(act.body, text=tr("Encrypt selection"), style="Accent.TButton", command=self.encrypt_selection)
         self.encrypt_btn.pack(fill="x")
+        self.decrypt_btn = ttk.Button(act.body, text=tr("Decrypt selection"), style="Accent.TButton", command=self.decrypt_selection)
+        self.decrypt_btn.pack(fill="x", pady=SM)
+        ttk.Label(act.body, text=tr("Each file becomes an .age file; a folder becomes one .zip.age file."), style="CardMuted.TLabel", wraplength=250).pack(anchor="w")
 
-        dec = Card(col, self.theme, tr("Decrypt"), self.theme.c("plain"))
-        dec.pack(fill="x", pady=(0, SM))
-        ttk.Label(dec.body, text=tr("Selected .age and .mcz (or legacy .enc) files are restored."), style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
-        self.decrypt_btn = ttk.Button(dec.body, text=tr("Decrypt selection"), style="Accent.TButton", command=self.decrypt_selection)
-        self.decrypt_btn.pack(fill="x")
-
-        opt = Card(col, self.theme, tr("Options"))
+        opt = Card(col, self.theme)
         opt.pack(fill="x")
         ttk.Label(opt.body, text=tr("If the output exists"), style="CardMuted.TLabel").pack(anchor="w")
         choices = {
@@ -315,7 +328,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
     def _build_results(self, body: ttk.Frame) -> None:
         self.results_wrap = ttk.Frame(body, style="Card.TFrame", padding=SM)
-        self.results_wrap.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(SM, LG))
+        self.results_wrap.grid(row=2, column=0, sticky="ew", pady=(SM, 0))
         head = ttk.Frame(self.results_wrap, style="Card.TFrame")
         head.pack(fill="x")
         ttk.Label(head, text=tr("Results").upper(), style="CardHead.TLabel").pack(side="left")
@@ -325,10 +338,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.results.heading("#0", text=tr("File"))
         self.results.heading("result", text=tr("Result"))
         self.results.heading("detail", text=tr("Detail"))
-        self.results.column("#0", width=320)
-        self.results.column("result", width=90, anchor="center", stretch=False)
-        self.results.column("detail", width=420)
+        states = (tr("ok"), tr("failed"), tr("skipped"), tr("cancelled"))
+        self.results.column("#0", width=240)
+        self.results.column("result", width=self._fitting(tr("Result"), *states), anchor="center", stretch=False)
+        self.results.column("detail", width=300)
         self.results.pack(fill="x", pady=(SM, 0))
+        self.results.bind("<<TreeviewSelect>>", self._show_whole_reason)
         for tag, color in (("ok", self.theme.c("success")), ("failed", self.theme.c("danger")), ("skipped", self.theme.c("muted"))):
             self.results.tag_configure(tag, foreground=color)
         for outcome in self._outcomes:
@@ -435,12 +450,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self._row_meta[iid] = path
 
         key, reverse = self._sort_state
-        kinds = {
-            "folder": tr("folder"),
-            "plaintext": tr("plaintext"),
-            "encrypted": tr("encrypted"),
-            "keyfile": tr("key"),
-        }
+        kinds = self._kind_words()
         for kind, entries in buckets:
             for entry in _sorted_entries(entries, key, reverse):
                 iid = f"{kind}::{entry.path}"
@@ -463,6 +473,15 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             text=tr("{shown} shown / {total} in workspace", shown=shown, total=total)
         )
         self._sync_action_state()
+
+    @staticmethod
+    def _kind_words() -> dict[str, str]:
+        return {
+            "folder": tr("folder"),
+            "plaintext": tr("plaintext"),
+            "encrypted": tr("encrypted"),
+            "keyfile": tr("key"),
+        }
 
     def _detail_for(self, entry: FileEntry, kind: str) -> str:
         if kind == "folder":
@@ -786,6 +805,12 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             ItemStatus.CANCELLED: (tr("cancelled"), "skipped"),
         }[status]
         self.results.insert("", "end", text=f"  {name}", values=(word, tr(reason)), tags=(tag,))
+
+    def _show_whole_reason(self, _event=None) -> None:
+        """Put the reason of the selected line in the status bar, where it is not cut."""
+
+        for row in self.results.selection():
+            self.status_var.set(self.results.set(row, "detail"))
 
     def _clear_results(self) -> None:
         """Empty the list of results for a new run, and bring it into view."""

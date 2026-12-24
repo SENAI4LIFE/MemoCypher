@@ -16,11 +16,12 @@ from pathlib import Path
 import pytest
 
 tk = pytest.importorskip("tkinter")
+tkfont = pytest.importorskip("tkinter.font")
 ttk = pytest.importorskip("tkinter.ttk")
 
 from cryptography.fernet import Fernet  # noqa: E402
 
-from memocypher import agefile, containers, crypto, keys, stream  # noqa: E402
+from memocypher import agefile, batch, containers, crypto, keys, stream  # noqa: E402
 from memocypher.gui import dialogs, icons, language  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
@@ -159,6 +160,41 @@ def _choose(app, *labels) -> None:
     for label in path:
         menu = app.nametowidget(menu.entrycget(_entries(menu)[label], "menu"))
     menu.invoke(_entries(menu)[entry])
+
+
+@pytest.mark.parametrize("code", language.LANGUAGES)
+def test_everything_is_in_view_in_the_smallest_window(app, tmp_path, code):
+    (tmp_path / "large.bin").write_bytes(bytes(1023 * 1024))
+    (tmp_path / "damaged.mcz").write_bytes(b"MCYPHER1\x00\x02{\xff")
+    ref = keys.generate_keyfile(tmp_path / "k", label="family")
+    app.workspace_dir = tmp_path
+    app.refresh()
+    app.language.set(code)
+    app._change_language()
+    app.cred_segments._select("keyfile")
+    app.keyfile_path.set(str(ref.path))
+    app._toggle_results()
+    app.geometry("{}x{}".format(*app.minsize()))
+    app.deiconify()
+    app.update()
+
+    bottom = app.winfo_rooty() + app.winfo_height()
+    assert app.actions.winfo_height() >= app.actions.winfo_reqheight()
+    assert app.results_toggle.winfo_rooty() + app.results_toggle.winfo_reqheight() <= bottom
+    font = tkfont.Font(app, app.theme.font())
+    columns = ("type", "size", "modified")
+    for row in app.tree.get_children():
+        for column in columns:
+            assert font.measure(app.tree.set(row, column)) < app.tree.column(column, "width")
+    widths = [app.tree.column(c, "width") for c in ("#0", *app.tree.cget("columns"))]
+    assert sum(widths) <= app.tree.winfo_width()
+
+
+def test_the_status_bar_shows_the_whole_reason_of_a_result(app, tmp_path):
+    app._report_skipped([batch.Skipped(tmp_path / "a.txt", "a long reason")])
+    app.results.selection_set(app.results.get_children())
+    app.update()
+    assert app.status_var.get() == "a long reason"
 
 
 def test_every_text_of_the_window_passes_through_the_translation(app, monkeypatch):

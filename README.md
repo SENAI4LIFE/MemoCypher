@@ -97,11 +97,11 @@ of the system. **View > Language** changes it at once and keeps the choice in
 1. Set the **workspace** to the folder you want to work in. Its contents are
    listed and grouped as folders, plaintext, encrypted and key files.
 2. Choose a **credential**: set a passphrase, or select a `.mckey` key file
-   (generate one from the Keys card or the Keys menu).
+   (generate one with **New...** or from the Keys menu).
 3. Select rows in the list, or drag files and folders onto the window, then
    click **Encrypt selection** or **Decrypt selection**.
 4. Progress shows in the status bar; per-item outcomes appear in the Results
-   panel.
+   panel. Select one to read its whole reason in the status bar.
 
 Keyboard: `Ctrl+O` open workspace, `Ctrl+I` add files, `F5` refresh,
 `Ctrl+F` search, `Ctrl+E` encrypt, `Ctrl+D` decrypt, `Ctrl+G` generate key,
