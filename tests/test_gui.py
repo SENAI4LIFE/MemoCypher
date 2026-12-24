@@ -555,6 +555,47 @@ def test_gui_decrypts_the_encrypted_file_it_is_opened_with(
     assert note.read_text() == "opened with two clicks"
 
 
+def test_gui_decrypts_with_what_the_file_needs(app, tmp_path, monkeypatch, fast_scrypt):
+    note = tmp_path / "note.txt"
+    note.write_text("opened with two clicks")
+    ref = keys.generate_keyfile(tmp_path / "k")
+    word = crypto.PassphraseCredential("right", fast_scrypt)
+    asked = []
+    monkeypatch.setattr(dialogs, "ask_passphrase", lambda *a, **k: asked.append(k) or "right")
+
+    for name, credential, panel, questions in (
+        ("by key", ref.credential, "passphrase", 0),
+        ("by word", word, "keyfile", 1),
+    ):
+        containers.encrypt_file(note, tmp_path / f"{name}.txt.age", credential)
+        app.cred_segments._select(panel)
+        app.open_paths([tmp_path / f"{name}.txt.age"])
+        assert _pump(app, lambda: app.runner is None)
+        assert (tmp_path / f"{name}.txt").read_text() == "opened with two clicks"
+        assert app.cred_segments.value == app.credential_mode == panel
+        assert len(asked) == questions
+
+
+def test_gui_asks_for_the_key_file_that_it_did_not_find(app, tmp_path):
+    note = tmp_path / "note.txt"
+    note.write_text("x")
+    lost = crypto.AgeKeyCredential(agefile.HybridKey.generate())
+    containers.encrypt_file(note, tmp_path / "lost.age", lost)
+    app.open_paths([tmp_path / "lost.age"])
+    assert app.runner is None
+    assert app.cred_segments.value == app.credential_mode == "keyfile"
+    assert app.toast._label.cget("text") == "Choose a key file first."
+
+
+def test_gui_asks_for_no_passphrase_when_the_file_cannot_be_read(app, tmp_path, monkeypatch):
+    (tmp_path / "text.age").write_text("-----BEGIN AGE ENCRYPTED FILE-----\n")
+    monkeypatch.setattr(dialogs, "ask_passphrase", lambda *a, **k: pytest.fail("asked"))
+    app.open_paths([tmp_path / "text.age"])
+    ((name, status, reason),) = app._outcomes
+    assert (name, status) == ("text.age", batch.ItemStatus.SKIPPED)
+    assert "armor" in reason
+
+
 def test_gui_search_and_filter(app, tmp_path):
     (tmp_path / "budget.csv").write_text("a,b")
     (tmp_path / "photo.jpg").write_bytes(b"\xff\xd8\xff")

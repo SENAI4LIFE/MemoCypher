@@ -613,14 +613,34 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             text = tr("Legacy Fernet key (decrypt only)")
             self.key_info.configure(text=text, foreground=self.theme.c("warning"))
 
-    def _resolve_credential(self, *, for_encrypt: bool) -> Credential | None:
-        """Return the selected credential, asking for a passphrase when needed.
+    def _credential_that_opens(self, headers: list[containers.Header]) -> Credential | None:
+        """Return what the containers need, even if the panel is set to the other kind.
+
+        A key file that was found and fits is used without a question. If there
+        is none, the panel changes to key files, for the user to choose one. The
+        panel decides when some containers need a passphrase and others a key.
+        """
+
+        needed = {header.cred for header in headers}
+        mode = needed.pop() if len(needed) == 1 else self.credential_mode
+        if mode == "keyfile":
+            refs = [read_key_ref(Path(self.keyfile_path.get().strip()))]
+            refs += self.workspace.key_refs if self.workspace else []
+            for ref in refs:
+                if any(map(ref.opens, headers)):
+                    return ref.credential
+            self.cred_segments.set(mode)
+            self._on_cred_mode(mode)
+        return self._resolve_credential(mode, for_encrypt=False)
+
+    def _resolve_credential(self, mode: str, *, for_encrypt: bool) -> Credential | None:
+        """Return the credential of the panel, asking for a passphrase when needed.
 
         A passphrase typed once, to decrypt, may be mistyped. Until a file has
         accepted it, nothing is encrypted with it: it is asked for again, twice.
         """
 
-        if self.credential_mode == "keyfile":
+        if mode == "keyfile":
             path = self.keyfile_path.get().strip()
             if not path:
                 self.toast.show(tr("Choose a key file first."), "error")
@@ -666,7 +686,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             parent=self,
         ):
             return
-        credential = self._resolve_credential(for_encrypt=True)
+        credential = self._resolve_credential(self.credential_mode, for_encrypt=True)
         if credential is None:
             return
 
@@ -692,10 +712,14 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             return
 
         legacy_targets = [p for p in targets if containers.is_legacy(p)]
+        headers = []
+        for path in targets:
+            with contextlib.suppress(MemocypherError, OSError):
+                headers.append(containers.read_header(path))
 
         credential = None
-        if any(map(containers.looks_like_container, targets)):
-            credential = self._resolve_credential(for_encrypt=False)
+        if headers:
+            credential = self._credential_that_opens(headers)
             if credential is None:
                 return
 

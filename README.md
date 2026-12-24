@@ -106,7 +106,9 @@ of the system. **View > Language** changes it at once and keeps the choice in
 2. Choose a **credential**: set a passphrase, or select a `.mckey` key file
    (generate one with **New...** or from the Keys menu).
 3. Select rows in the list, or drag files and folders onto the window, then
-   click **Encrypt selection** or **Decrypt selection**.
+   click **Encrypt selection** or **Decrypt selection**. To decrypt, the window
+   goes by what a file needs: it asks for the passphrase, or takes the key file
+   that fits if it has found it.
 4. Progress shows in the status bar; per-item outcomes appear in the Results
    panel. Select one to read its whole reason in the status bar.
 

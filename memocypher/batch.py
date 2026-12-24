@@ -271,14 +271,14 @@ def plan_decrypt(
         desired = _target_dir(raw, src, out_dir, subdirs) / name
 
         if containers.looks_like_container(src):
-            if credential is None:
-                skipped.append(Skipped(src, Message("no passphrase or key file supplied")))
-                continue
             try:
                 header = containers.read_header(src)
             except MemocypherError as exc:
                 reason = Message("unreadable container: {reason}", reason=exc.message)
                 skipped.append(Skipped(src, reason))
+                continue
+            if credential is None:
+                skipped.append(Skipped(src, Message("no passphrase or key file supplied")))
                 continue
             if header.cred != credential.cred_type:
                 reason = Message("needs its key file, not a passphrase")
