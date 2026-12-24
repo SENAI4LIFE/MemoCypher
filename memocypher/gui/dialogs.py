@@ -107,7 +107,8 @@ def ask_passphrase(
         else:
             hint.configure(text=tr("Good length."))
 
-    var.trace_add("write", update_hint)
+    if confirm:
+        var.trace_add("write", update_hint)
 
     buttons = ttk.Frame(frame)
     buttons.pack(fill="x", pady=(LG, 0))

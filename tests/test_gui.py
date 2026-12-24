@@ -239,6 +239,23 @@ def test_a_dialog_opens_ready_for_typing(app, monkeypatch, ask):
     assert focused == ["TEntry"]
 
 
+@pytest.mark.parametrize("chosen", [True, False], ids=["encrypt", "decrypt"])
+def test_only_a_new_passphrase_gets_advice(app, monkeypatch, chosen):
+    shown = []
+
+    def type_a_short_one(dialog):
+        dialog.update()
+        dialog.focus_lastfor().insert(0, "short")
+        shown.extend(text for text in _texts(dialog) if text.startswith("Short"))
+        dialog._cancel()
+
+    monkeypatch.setattr(dialogs._Modal, "wait_window", type_a_short_one)
+    app.deiconify()
+    app.update()
+    dialogs.ask_passphrase(app, app.theme, confirm=chosen)
+    assert len(shown) == chosen
+
+
 def test_the_status_bar_shows_the_whole_reason_of_a_result(app, tmp_path):
     app._report_skipped([batch.Skipped(tmp_path / "a.txt", "a long reason")])
     app.results.selection_set(app.results.get_children())
