@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import errno
 import os
+import time
 import zipfile
 
 import pytest
@@ -35,6 +37,45 @@ def test_zip_directory_roundtrip(tmp_path):
     assert (out / "nested" / "b.bin").read_bytes() == b"\x00\x01\x02\x03"
     assert (out / "nested" / "deep" / "c.md").read_text() == "# c"
     assert (out / "empty").is_dir()
+
+
+@pytest.mark.parametrize(
+    "modified, stored",
+    [(-473_385_600, (1980, 1, 1)), (86_400, (1980, 1, 1)), (5_000_000_000, (2107, 12, 31))],
+)
+def test_zip_directory_accepts_dates_the_format_cannot_hold(
+    tmp_path, monkeypatch, modified, stored
+):
+    def localtime(seconds=None, convert=time.localtime):
+        if seconds is not None and seconds < 0:
+            raise OSError(errno.EINVAL, "Invalid argument, as on Windows")
+        return convert(seconds)
+
+    monkeypatch.setattr(time, "localtime", localtime)
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "old.txt").write_text("from an old camera")
+    os.utime(src / "old.txt", (modified, modified))
+    dest = tmp_path / "out.zip"
+    assert archive.zip_directory(src, dest) == 1
+    with zipfile.ZipFile(dest) as zf:
+        assert zf.getinfo("old.txt").date_time[:3] == stored
+        assert zf.read("old.txt") == b"from an old camera"
+
+
+def test_zip_directory_stores_files_as_the_zipfile_module_does(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    _make_tree(src)
+    ours, theirs = tmp_path / "ours.zip", tmp_path / "theirs.zip"
+    archive.zip_directory(src, ours)
+    with zipfile.ZipFile(theirs, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in ("a.txt", "nested/b.bin", "nested/deep/c.md"):
+            zf.write(src / name, name)
+    with zipfile.ZipFile(ours) as zf, zipfile.ZipFile(theirs) as expected:
+        for info in expected.infolist():
+            assert repr(zf.getinfo(info.filename)) == repr(info)
+            assert zf.getinfo(info.filename).date_time == info.date_time
 
 
 def test_zip_directory_is_deterministic(tmp_path):
