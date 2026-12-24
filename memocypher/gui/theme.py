@@ -254,6 +254,26 @@ class Theme:
             ("selectForeground", "accent_text"),
         ):
             root.option_add(f"*TCombobox*Listbox.{option}", colors[name])
+        self._colour_menus(root)
+
+    def _colour_menus(self, root: tk.Misc) -> None:
+        """Set the colours of the menus made from now on, where Tk draws them itself.
+
+        Windows and macOS draw the menus of every program in the colours of the system.
+        """
+
+        if root._windowingsystem != "x11":
+            return
+        for option, name in (
+            ("background", "surface_alt"),
+            ("foreground", "text"),
+            ("activeBackground", "accent"),
+            ("activeForeground", "accent_text"),
+            ("disabledForeground", "muted"),
+            ("selectColor", "text"),
+        ):
+            root.option_add(f"*Menu.{option}", self.c(name))
+        root.option_add("*Menu.activeBorderWidth", 0)
 
 
 def _pick(family_candidates, available: set[str], fallback: str) -> str:

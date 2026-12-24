@@ -105,6 +105,17 @@ def test_every_part_of_the_window_takes_the_light_colours(app):
     assert not used & (set(theme_mod.DARK.values()) - set(theme_mod.LIGHT.values()))
 
 
+def test_the_menus_take_the_colours_of_the_theme(app):
+    if app._windowingsystem != "x11":
+        pytest.skip("the system draws the menus")
+    for _ in range(2):
+        menus = [part for part in _inside(app) if isinstance(part, tk.Menu)]
+        assert len(menus) > 4
+        assert {str(menu.cget("background")) for menu in menus} == {app.theme.c("surface_alt")}
+        assert {str(menu.cget("foreground")) for menu in menus} == {app.theme.c("text")}
+        app.toggle_mode()
+
+
 def test_the_window_keeps_its_state_when_its_colours_change(app, tmp_path):
     (tmp_path / "damaged.mcz").write_bytes(b"MCYPHER1\x00\x02{\xff")
     ref = keys.generate_keyfile(tmp_path / "k")

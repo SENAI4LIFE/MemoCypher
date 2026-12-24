@@ -124,7 +124,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._populate()
 
     def _build_menu(self) -> None:
-        menubar = tk.Menu(self)
+        menubar = tk.Menu(self, borderwidth=0)
         file_menu = tk.Menu(menubar, tearoff=0)
         file_menu.add_command(label=tr("Open workspace..."), accelerator="Ctrl+O", command=self.choose_workspace)
         file_menu.add_command(label=tr("Add files..."), accelerator="Ctrl+I", command=self.browse_files)
