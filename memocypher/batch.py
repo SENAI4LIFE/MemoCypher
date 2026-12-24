@@ -13,12 +13,13 @@ threaded wrapper.
 from __future__ import annotations
 
 import enum
+import os
 import queue
 import shutil
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -148,6 +149,7 @@ def plan_encrypt(
     credential: Credential,
     *,
     out_dir: Path | None = None,
+    subdirs: Mapping[Path, Path] | None = None,
     collision: fsops.CollisionPolicy = fsops.CollisionPolicy.ERROR,
     delete_source: bool = False,
 ) -> tuple[list[Job], list[Skipped]]:
@@ -155,7 +157,9 @@ def plan_encrypt(
 
     A file becomes ``name.mcz``. A directory becomes a single
     ``name.zip.mcz`` archive job (the CLI's ``-r`` flag expands the directory
-    to individual files before it gets here).
+    to individual files before it gets here). ``subdirs`` places a source in a
+    folder below ``out_dir``, where a link to a file keeps its own name; without
+    ``out_dir`` every output goes beside its source.
     """
 
     jobs: list[Job] = []
@@ -170,11 +174,11 @@ def plan_encrypt(
             skipped.append(Skipped(src, str(exc)))
             continue
 
-        target_dir = Path(out_dir).expanduser().resolve() if out_dir else src.parent
+        target_dir = _target_dir(raw, src, out_dir, subdirs)
         if is_dir:
             desired = target_dir / f"{src.name}.zip{fsops.CONTAINER_SUFFIX}"
         else:
-            desired = target_dir / fsops.encrypted_name(src)
+            desired = target_dir / fsops.encrypted_name(_named_as(raw, src, out_dir))
 
         final = _resolve(desired, collision, planned_outputs, skipped, src)
         if final is None:
@@ -191,6 +195,24 @@ def plan_encrypt(
             )
         )
     return jobs, skipped
+
+
+def _target_dir(
+    raw: Path, src: Path, out_dir: Path | None, subdirs: Mapping[Path, Path] | None
+) -> Path:
+    if not out_dir:
+        return src.parent
+    return Path(out_dir).expanduser().resolve() / (subdirs or {}).get(raw, "")
+
+
+def _is_link(raw: Path) -> bool:
+    return os.path.islink(Path(raw).expanduser())
+
+
+def _named_as(raw: Path, src: Path, out_dir: Path | None) -> Path:
+    """The path whose name the output takes."""
+
+    return raw if out_dir and _is_link(raw) else src
 
 
 def _tree_size(folder: Path, *, cap: int = 200_000) -> int:
@@ -211,6 +233,7 @@ def plan_decrypt(
     credential: Credential | None,
     *,
     out_dir: Path | None = None,
+    subdirs: Mapping[Path, Path] | None = None,
     collision: fsops.CollisionPolicy = fsops.CollisionPolicy.ERROR,
     delete_source: bool = False,
     legacy_key: bytes | None = None,
@@ -226,8 +249,8 @@ def plan_decrypt(
             skipped.append(Skipped(src, str(exc)))
             continue
 
-        target_dir = Path(out_dir).expanduser().resolve() if out_dir else src.parent
-        desired = target_dir / fsops.decrypted_name(src)
+        name = fsops.decrypted_name(_named_as(raw, src, out_dir))
+        desired = _target_dir(raw, src, out_dir, subdirs) / name
 
         if crypto.looks_like_container(src):
             if credential is None:

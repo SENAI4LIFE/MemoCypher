@@ -21,6 +21,10 @@ def keyfile(tmp_path):
     return str(keys.generate_keyfile(tmp_path / "k").path)
 
 
+def _files(root):
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
 def test_keygen_then_keyinfo(tmp_path, capsys):
     keypath = tmp_path / "k.mckey"
     assert cli.main(["keygen", "-o", str(keypath), "--label", "demo"]) == 0
@@ -37,8 +41,9 @@ def test_encrypt_decrypt_directory_roundtrip_keyfile(tmp_path, capsys):
     src.mkdir()
     (src / "one.txt").write_text("hello one")
     (src / "two.bin").write_bytes(os.urandom(4096))
-    (src / "nested").mkdir()
-    (src / "nested" / "three.md").write_text("# three")
+    (src / "nested" / "deep").mkdir(parents=True)
+    (src / "nested" / "one.txt").write_text("another one")
+    (src / "nested" / "deep" / "three.md").write_text("# three")
 
     keypath = tmp_path / "k.mckey"
     cli.main(["keygen", "-o", str(keypath)])
@@ -47,14 +52,26 @@ def test_encrypt_decrypt_directory_roundtrip_keyfile(tmp_path, capsys):
     enc = tmp_path / "enc"
     rc = cli.main(["encrypt", str(src), "-r", "--keyfile", str(keypath), "-o", str(enc)])
     assert rc == 0
-    assert len(list(enc.glob("*.mcz"))) == 3
+    assert _files(enc) == [
+        "nested/deep/three.md.mcz", "nested/one.txt.mcz", "one.txt.mcz", "two.bin.mcz"
+    ]
 
     dec = tmp_path / "dec"
     rc = cli.main(["decrypt", str(enc), "-r", "--keyfile", str(keypath), "-o", str(dec)])
     assert rc == 0
-    assert (dec / "one.txt").read_text() == "hello one"
-    assert (dec / "three.md").read_text() == "# three"
-    assert (dec / "two.bin").read_bytes() == (src / "two.bin").read_bytes()
+    assert _files(dec) == _files(src)
+    assert all((dec / name).read_bytes() == (src / name).read_bytes() for name in _files(src))
+
+
+def test_overlapping_inputs_are_processed_once(tmp_path, keyfile, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / "src"
+    (src / "nested").mkdir(parents=True)
+    (src / "nested" / "one.txt").write_text("one")
+    paths = [str(src), str(src / "nested" / "one.txt"), "src/nested/../nested/one.txt"]
+    enc = tmp_path / "enc"
+    assert cli.main(["encrypt", *paths, "-r", "--keyfile", keyfile, "-o", str(enc)]) == 0
+    assert _files(enc) == ["nested/one.txt.mcz"]
 
 
 def test_encrypt_directory_without_recursive_makes_one_archive(tmp_path, capsys):

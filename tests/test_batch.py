@@ -106,6 +106,22 @@ def test_collision_rename_in_plan(tmp_path, keyfile_credential):
     assert jobs[0].dst.name == "f0 (2).dat.mcz"
 
 
+def test_a_link_gives_its_name_to_the_output(tmp_path, keyfile_credential, symlink):
+    src = _sources(tmp_path, 1)[0]
+    enc = tmp_path / "out" / "budget.dat.mcz"
+    symlink(tmp_path / "budget.dat", src)
+    symlink(tmp_path / "vault.mcz", enc)
+    jobs, _ = batch.plan_encrypt(
+        [tmp_path / "budget.dat"], keyfile_credential, out_dir=enc.parent
+    )
+    assert batch.run(jobs).success and enc.is_file()
+    jobs, _ = batch.plan_decrypt(
+        [tmp_path / "vault.mcz"], keyfile_credential, out_dir=enc.parent
+    )
+    assert batch.run(jobs).success
+    assert (enc.parent / "vault").read_bytes() == src.read_bytes()
+
+
 def test_two_inputs_same_output_name_do_not_both_win(tmp_path, keyfile_credential):
     a = tmp_path / "a" / "dup.txt"
     b = tmp_path / "b" / "dup.txt"

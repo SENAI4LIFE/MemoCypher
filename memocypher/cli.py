@@ -66,7 +66,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     def add_common_io(p: argparse.ArgumentParser) -> None:
         p.add_argument("paths", nargs="+", type=Path, help="files or directories")
-        p.add_argument("-o", "--out", type=Path, metavar="DIR", help="write outputs to DIR")
+        p.add_argument(
+            "-o",
+            "--out",
+            type=Path,
+            metavar="DIR",
+            help="write outputs to DIR (with -r, in the same subfolders)",
+        )
         p.add_argument(
             "-r",
             "--recursive",
@@ -187,30 +193,40 @@ class SystemExitCode(Exception):
 
 def _expand(
     paths: Iterable[Path], *, recursive: bool, want: str, out: Path | None
-) -> tuple[list[Path], list[Skipped]]:
-    """Resolve the given paths to a list of targets for the planner.
+) -> tuple[list[Path], dict[Path, Path], list[Skipped]]:
+    """Resolve the given paths to targets for the planner.
 
     encrypt: a directory passes through untouched (it is archived as one
     container) unless ``recursive`` is set, which expands it to its files.
     decrypt: a directory always needs ``recursive`` and yields its containers.
-    A path that should have become a target but could not is returned with the
-    reason.
+    Each target is returned once, whatever path led to it, and mapped to its
+    folder relative to the directory it came from, so that ``out`` can keep the
+    structure. A path that should have become a target but could not is returned
+    with the reason.
     """
+
+    targets: dict[str, Path] = {}
+    subdirs: dict[Path, Path] = {}
+    skipped: list[Skipped] = []
+
+    def add(path: Path, subdir: Path) -> None:
+        key = os.path.abspath(path)
+        if key not in targets:
+            targets[key] = path
+            subdirs[path] = subdir
 
     def wanted(path: Path) -> bool:
         if want == "encrypt":
             return not fsops.is_container_name(path) and not fsops.is_keyfile_name(path)
         return fsops.is_container_name(path)
 
-    targets: list[Path] = []
-    skipped: list[Skipped] = []
     for path in paths:
         path = Path(path)
         if os.path.isfile(path):
-            targets.append(path)
+            add(path, Path())
         elif os.path.isdir(path):
             if want == "encrypt" and not recursive:
-                targets.append(path)
+                add(path, Path())
                 continue
             if not recursive:
                 skipped.append(Skipped(path, "is a directory (use -r)"))
@@ -219,14 +235,14 @@ def _expand(
             missed = [item for item in tree.missing if wanted(item[0]) or os.path.isdir(item[0])]
             for file in tree.files:
                 if wanted(file):
-                    targets.append(file)
+                    add(file, file.parent.relative_to(path))
                 elif want == "encrypt" and not _is_expected(file, out):
                     what = "key file" if fsops.is_keyfile_name(file) else "container"
                     missed.append((file, f"has the name of a {what}"))
             skipped += [Skipped.left_out(path, entry, reason) for entry, reason in missed]
         else:
             skipped.append(Skipped(path, "does not exist or cannot be accessed"))
-    return targets, skipped
+    return list(targets.values()), subdirs, skipped
 
 
 def _is_expected(path: Path, out: Path | None) -> bool:
@@ -251,8 +267,10 @@ def _cmd_decrypt(args) -> int:
 
 
 def _run_batch(args, *, want: str) -> int:
-    files, unusable = _expand(args.paths, recursive=args.recursive, want=want, out=args.out)
-    if not files:
+    targets, subdirs, unusable = _expand(
+        args.paths, recursive=args.recursive, want=want, out=args.out
+    )
+    if not targets:
         for skip in unusable:
             print(f"skip: {skip.path} {skip.reason}", file=sys.stderr)
         print("error: nothing to do", file=sys.stderr)
@@ -263,7 +281,7 @@ def _run_batch(args, *, want: str) -> int:
     try:
         if want == "decrypt" and getattr(args, "legacy_key", None):
             legacy_key = Path(args.legacy_key).read_bytes().strip()
-        if want == "encrypt" or _needs_v1_credential(files):
+        if want == "encrypt" or _needs_v1_credential(targets):
             credential = _resolve_credential(args, confirm=(want == "encrypt"))
     except SystemExitCode as exc:
         print(exc.message, file=sys.stderr)
@@ -272,17 +290,19 @@ def _run_batch(args, *, want: str) -> int:
     policy = fsops.CollisionPolicy(args.on_collision)
     if want == "encrypt":
         jobs, skipped = plan_encrypt(
-            files,
+            targets,
             credential,
             out_dir=args.out,
+            subdirs=subdirs,
             collision=policy,
             delete_source=args.delete_source,
         )
     else:
         jobs, skipped = plan_decrypt(
-            files,
+            targets,
             credential,
             out_dir=args.out,
+            subdirs=subdirs,
             collision=policy,
             delete_source=args.delete_source,
             legacy_key=legacy_key,

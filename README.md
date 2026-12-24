@@ -144,10 +144,12 @@ folders, on Windows also junctions, are not followed but reported as skipped.
 **Every file in a folder separately.** `memocypher encrypt DIR -r` walks the
 tree and encrypts each file to its own `.mcz`, except containers (`.mcz`,
 `.enc`) and key files (`.mckey`, `.key`). `memocypher decrypt DIR -r` restores
-every container it finds. Subfolders that cannot be read and links to other
-folders are reported as skipped. So are the containers and key files passed over
-by `encrypt`: with `--out` all of them, because the output folder lacks them,
-otherwise only `.enc` and `.key`, because other programs use these names too.
+every container it finds. With `--out`, both recreate the subfolders of `DIR`
+in the output folder, except empty ones; without it, each output goes beside its
+source. Subfolders that cannot be read and links to other folders are reported
+as skipped. So are the containers and key files passed over by `encrypt`: with
+`--out` all of them, because the output folder lacks them, otherwise only `.enc`
+and `.key`, because other programs use these names too.
 
 **Batches.** Any selection runs as one batch. A failure on one item does not
 stop the rest, and every outcome is reported. A long run can be cancelled;
