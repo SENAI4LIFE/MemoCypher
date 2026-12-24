@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import threading
 import time
 
 import pytest
@@ -207,6 +208,75 @@ def test_gui_encrypt_folder_as_archive(app, tmp_path, monkeypatch):
     with zipfile.ZipFile(tmp_path / "proj.zip") as zf:
         zf.extractall(tmp_path / "x")
     assert (tmp_path / "x" / "docs" / "note.txt").read_text() == "folder content"
+
+
+@pytest.fixture
+def held_run(app, tmp_path, monkeypatch):
+    """A run that stands still in the middle of a file until the event is set."""
+
+    go_on = threading.Event()
+    write = crypto.SealingWriter.write
+
+    def wait_and_write(self, data):
+        go_on.wait(20)
+        return write(self, data)
+
+    monkeypatch.setattr(crypto.SealingWriter, "write", wait_and_write)
+    (tmp_path / "one.txt").write_text("held back")
+    ref = keys.generate_keyfile(tmp_path / "k")
+    app.workspace_dir = tmp_path
+    app.cred_segments._select("keyfile")
+    app.keyfile_path.set(str(ref.path))
+    app.refresh()
+    app.tree.selection_set(f"plaintext::{tmp_path / 'one.txt'}")
+    app.encrypt_selection()
+    runner = app.runner
+    assert _pump(app, lambda: list(tmp_path.glob(".one.txt.mcz.*.part")))
+    yield go_on
+    go_on.set()
+    runner.join(20)
+
+
+def _is_closed(app) -> bool:
+    try:
+        return not app.winfo_exists()
+    except tk.TclError:
+        return True
+
+
+def _answer(monkeypatch, *answers):
+    replies = iter(answers)
+    monkeypatch.setattr("memocypher.gui.app.messagebox.askyesno", lambda *a, **k: next(replies))
+
+
+def test_gui_quits_once_the_run_has_removed_its_unfinished_file(
+    app, tmp_path, monkeypatch, held_run
+):
+    _answer(monkeypatch, False, True)
+    app._on_close()
+    assert not app.runner.cancelled
+    app._on_close()
+    assert app.runner.cancelled
+    assert not _pump(app, lambda: _is_closed(app), timeout=0.3)
+    held_run.set()
+    assert _pump(app, lambda: _is_closed(app))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["k.mckey", "one.txt"]
+
+
+def test_gui_does_not_wait_when_it_is_closed_twice(app, monkeypatch, held_run):
+    _answer(monkeypatch, True)
+    app._on_close()
+    assert not _is_closed(app)
+    app._on_close()
+    assert _is_closed(app)
+
+
+def test_the_quit_command_of_macos_closes_the_window_the_same_way(app, monkeypatch, held_run):
+    if app._windowingsystem != "aqua":
+        pytest.skip("only macOS has this command")
+    _answer(monkeypatch, True)
+    app.tk.call("::tk::mac::Quit")
+    assert app.runner.cancelled
 
 
 def test_gui_lists_the_other_files_beside_a_damaged_container(app, tmp_path):

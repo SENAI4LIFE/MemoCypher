@@ -81,6 +81,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._sort_state: tuple[str, bool] = ("name", False)
         self._batch_total = 1
         self._batch_done_bytes = 0
+        self._closing = False
 
         self.toast = Toast(self, self.theme)
 
@@ -93,6 +94,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self.after(120, self.refresh)
         self.after(_POLL_MS, self._poll_events)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+        if self._windowingsystem == "aqua":
+            self.createcommand("::tk::mac::Quit", self._on_close)
 
     def _build_menu(self) -> None:
         menubar = tk.Menu(self)
@@ -660,6 +663,9 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
     def _poll_events(self) -> None:
         runner = self.runner
+        if self._closing and not (runner and runner.is_alive()):
+            self.destroy()
+            return
         if runner is not None:
             try:
                 while True:
@@ -864,11 +870,19 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._populate()
 
     def _on_close(self) -> None:
-        if self.runner and self.runner.is_alive():
-            if not messagebox.askyesno("Quit", "An operation is running. Quit anyway?", parent=self):
-                return
-            self.runner.cancel()
-        self.destroy()
+        """Close the window, after a running batch has removed its unfinished file.
+
+        A cancelled batch stops within a megabyte. Only a drive that does not
+        answer can hold it up, so closing the window again does not wait.
+        """
+
+        if self._closing or not (self.runner and self.runner.is_alive()):
+            self.destroy()
+            return
+        question = "An operation is running. Stop it and quit?"
+        if messagebox.askyesno("Quit", question, parent=self):
+            self._closing = True
+            self._cancel_batch()
 
 
 def _sorted_entries(entries: list[FileEntry], key: str, reverse: bool) -> list[FileEntry]:

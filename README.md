@@ -155,7 +155,8 @@ and `.key`, because other programs use these names too.
 
 **Batches.** Any selection runs as one batch. A failure on one item does not
 stop the rest, and every outcome is reported. A long run can be cancelled;
-work already completed is kept.
+work already completed is kept and the unfinished file is removed. Closing the
+window during a run cancels it the same way.
 
 **Identifying keys.** A key-file container records the key id in its header.
 `memocypher identify` and the GUI's Identify action match containers to
