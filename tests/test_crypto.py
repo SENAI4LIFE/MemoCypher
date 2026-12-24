@@ -10,7 +10,7 @@ import struct
 
 import pytest
 
-from memocypher import crypto
+from memocypher import containers, crypto, stream
 from memocypher.errors import (
     IntegrityError,
     UnsupportedFormatError,
@@ -39,7 +39,8 @@ SIZES = [0, 1, SEGMENT - 1, SEGMENT, SEGMENT + 1, 3 * SEGMENT, 5 * SEGMENT + 7]
 
 def _encrypt(data: bytes, cred, segment=SEGMENT) -> bytes:
     out = io.BytesIO()
-    crypto.encrypt_stream(io.BytesIO(data), out, cred, segment_size=segment)
+    with crypto.sealing_writer(out, cred, segment_size=segment) as container:
+        container.write(data)
     return out.getvalue()
 
 
@@ -284,7 +285,7 @@ def test_header_reports_credential_type(passphrase_credential, keyfile_credentia
 
 
 def test_streaming_uses_bounded_memory(keyfile_credential):
-    """Encryption must not slurp the whole input; it reads a segment at a time."""
+    """Encryption must not slurp the whole input; it reads a piece at a time."""
 
     reads: list[int] = []
 
@@ -302,7 +303,8 @@ def test_streaming_uses_bounded_memory(keyfile_credential):
 
     data = os.urandom(10 * SEGMENT)
     out = io.BytesIO()
-    crypto.encrypt_stream(SpyReader(data), out, keyfile_credential, segment_size=SEGMENT)
+    with crypto.sealing_writer(out, keyfile_credential, segment_size=SEGMENT) as container:
+        stream.copy(SpyReader(data), container, SEGMENT)
     assert max(reads) <= SEGMENT
     assert _decrypt(out.getvalue(), keyfile_credential) == data
 
@@ -311,7 +313,7 @@ def test_file_helpers_are_atomic_on_failure(tmp_path, keyfile_credential):
     src = tmp_path / "in.bin"
     src.write_bytes(os.urandom(2000))
     enc = tmp_path / "in.bin.mcz"
-    crypto.encrypt_file(src, enc, keyfile_credential)
+    containers.encrypt_file(src, enc, keyfile_credential)
 
     blob = bytearray(enc.read_bytes())
     blob[-1] ^= 0xFF
@@ -319,7 +321,7 @@ def test_file_helpers_are_atomic_on_failure(tmp_path, keyfile_credential):
 
     dst = tmp_path / "out.bin"
     with pytest.raises(IntegrityError):
-        crypto.decrypt_file(enc, dst, keyfile_credential)
+        containers.decrypt_file(enc, dst, keyfile_credential)
     assert not dst.exists()
     assert not any(p.name.startswith(".out.bin") for p in tmp_path.iterdir())
 

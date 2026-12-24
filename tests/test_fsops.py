@@ -133,14 +133,16 @@ def test_resolve_collision_rename_sequence(tmp_path):
 
 
 def test_resolve_collision_rename_keeps_container_suffix(tmp_path):
-    (tmp_path / "report.pdf.mcz").write_text("1")
-    renamed = fsops.resolve_collision(tmp_path / "report.pdf.mcz", fsops.CollisionPolicy.RENAME)
-    assert renamed.name == "report (2).pdf.mcz"
+    for suffix in (".age", ".mcz"):
+        taken = tmp_path / f"report.pdf{suffix}"
+        taken.write_text("1")
+        renamed = fsops.resolve_collision(taken, fsops.CollisionPolicy.RENAME)
+        assert renamed.name == f"report (2).pdf{suffix}"
 
 
 def test_name_helpers():
-    assert fsops.encrypted_name(Path("a/b/photo.jpg")) == "photo.jpg.mcz"
-    assert fsops.decrypted_name(Path("photo.jpg.mcz")) == "photo.jpg"
+    assert fsops.decrypted_name(Path("a/b/photo.jpg.age")) == "photo.jpg"
+    assert fsops.decrypted_name(Path("PHOTO.JPG.MCZ")) == "PHOTO.JPG"
     assert fsops.decrypted_name(Path("legacy.enc")) == "legacy"
     assert fsops.decrypted_name(Path("mystery")).endswith(".decrypted")
 

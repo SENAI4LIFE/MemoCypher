@@ -5,16 +5,15 @@ import os
 
 import pytest
 
-from memocypher import crypto
+from memocypher import agefile, crypto
 
 
 @pytest.fixture
 def fast_scrypt(monkeypatch):
-    """Shrink scrypt cost so passphrase tests run in milliseconds."""
+    """Shrink the scrypt cost of both formats, so passphrase tests take milliseconds."""
 
-    cheap = crypto.ScryptParams(n=1 << 12, r=8, p=1)
-    monkeypatch.setattr(crypto, "DEFAULT_SCRYPT", cheap)
-    return cheap
+    monkeypatch.setattr(agefile, "WORK_FACTOR", 4)
+    return crypto.ScryptParams(n=1 << 12, r=8, p=1)
 
 
 @pytest.fixture

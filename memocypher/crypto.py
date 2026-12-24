@@ -1,6 +1,6 @@
-"""Authenticated streaming encryption for MemoCypher.
+"""The ``.mcz`` container format, and the credentials that open containers.
 
-Container layout (``memocypher/1``)::
+Layout of a container (``memocypher/1``)::
 
     magic        8 bytes   b"MCYPHER1"
     header_len   2 bytes   big-endian uint16, length of the JSON header
@@ -15,12 +15,14 @@ nonce built from a random per-file prefix, the segment index, and a
 makes truncation, reordering and extension of the ciphertext detectable.
 A segment is written only after it has been authenticated, so what
 :func:`decrypt_stream` wrote before it failed is a correct beginning of the
-file, never altered data. :func:`decrypt_file` discards it.
+file, never altered data. :mod:`memocypher.containers` discards it.
 
 Two credential types feed the master key:
 
 * :class:`PassphraseCredential` - scrypt(passphrase, random salt).
 * :class:`KeyFileCredential`   - 32 raw bytes from a ``.mckey`` file.
+
+A passphrase can write a file in the age format as well, and does so by default.
 
 Nothing in this module touches the filesystem beyond the file objects handed
 to it; path handling, collisions and atomic replacement live in
@@ -30,6 +32,7 @@ to it; path handling, collisions and atomic replacement live in
 from __future__ import annotations
 
 import base64
+import enum
 import hashlib
 import hmac
 import json
@@ -45,13 +48,14 @@ from cryptography.hazmat.primitives.hashes import SHA256 as _SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from . import agefile
 from .errors import (
     IntegrityError,
     MemocypherError,
     UnsupportedFormatError,
     WrongCredentialError,
 )
-from .stream import CancelFn, ProgressFn, SealingWriter, copy, open_segments
+from .stream import CancelFn, ProgressFn, SealingWriter, open_segments
 
 MAGIC = b"MCYPHER1"
 FORMAT_VERSION = 1
@@ -122,10 +126,26 @@ def format_key_id(key_id: str) -> str:
     return " ".join(key_id[i : i + 4] for i in range(0, len(key_id), 4))
 
 
+class ContainerFormat(enum.StrEnum):
+    AGE = "age"
+    MCZ = "mcz"
+
+    @property
+    def suffix(self) -> str:
+        return f".{self}"
+
+
 class Credential:
-    """Base class: turns a user secret into a 32-byte master key."""
+    """Base class: a user secret, in the form each container format needs.
+
+    Attributes:
+        container_format: the format of the containers it writes.
+        age_key: what wraps the key of an age file, if the secret can do that.
+    """
 
     cred_type: str = ""
+    container_format: ContainerFormat
+    age_key: agefile.Key | None = None
 
     def master_key_for_encrypt(self) -> tuple[bytes, dict]:
         """Return ``(master_key, cred_header_fields)`` for a new container."""
@@ -139,19 +159,28 @@ class Credential:
 
 
 class PassphraseCredential(Credential):
-    """A passphrase, stretched once for all the files that share a salt.
+    """A passphrase. ``params`` is its cost in ``.mcz`` containers.
 
-    Containers sealed with one instance get the same scrypt salt, so a batch
-    pays for a single derivation. As with a key file, the random HKDF salt
-    still gives each container its own content key.
+    The ``.mcz`` containers sealed with one instance get the same scrypt salt, so
+    a batch pays for a single derivation. As with a key file, the random HKDF
+    salt still gives each container its own content key. The age format forbids
+    this: there each file pays for a derivation of its own.
     """
 
     cred_type = "passphrase"
 
-    def __init__(self, passphrase: str, params: ScryptParams = DEFAULT_SCRYPT):
+    def __init__(
+        self,
+        passphrase: str,
+        params: ScryptParams = DEFAULT_SCRYPT,
+        *,
+        container_format: ContainerFormat = ContainerFormat.AGE,
+    ):
         if not passphrase:
             raise ValueError("Passphrase must not be empty.")
+        self.container_format = container_format
         self._passphrase = passphrase
+        self.age_key = agefile.Passphrase(self._spellings())
         self._params = params
         self._salt = os.urandom(_HKDF_SALT_LEN)
         self._master_keys: dict[tuple[ScryptParams, str, bytes], bytes] = {}
@@ -165,10 +194,17 @@ class PassphraseCredential(Credential):
         return master_key, fields
 
     def master_key_for_decrypt(self, header: ContainerHeader) -> bytes:
+        """Try each spelling, also with a byte order mark in front.
+
+        Version 1.0.0 took the mark at the start of a passphrase file for a part
+        of the passphrase.
+        """
+
         if header.kdf is None:
             raise UnsupportedFormatError("Container has no KDF block but a passphrase was given.")
         params, salt = _parse_kdf(header.kdf)
-        for spelling in self._spellings():
+        spellings = self._spellings()
+        for spelling in spellings + [f"\ufeff{form}" for form in spellings]:
             master_key = self._derive(params, spelling, salt)
             if _ct_equal(_passphrase_key_id(salt, master_key), header.key_id):
                 return master_key
@@ -185,18 +221,19 @@ class PassphraseCredential(Credential):
 
         Depending on the system and the program it comes from, an accented
         letter is one code point or a letter followed by a mark. New containers
-        use the first form (NFC); version 1.0.0 used whatever it received. That
-        included the byte order mark of a passphrase file.
+        use the first form (NFC); version 1.0.0 used whatever it received.
         """
 
         given = self._passphrase
         composed, decomposed = (unicodedata.normalize(form, given) for form in ("NFC", "NFD"))
-        forms = list(dict.fromkeys([composed, given, decomposed]))
-        return forms + [f"\ufeff{form}" for form in forms]
+        return list(dict.fromkeys([composed, given, decomposed]))
 
 
 class KeyFileCredential(Credential):
+    """The key of a version 1 key file, which works with ``.mcz`` containers only."""
+
     cred_type = "keyfile"
+    container_format = ContainerFormat.MCZ
 
     def __init__(self, key_bytes: bytes, source: Path | None = None):
         if len(key_bytes) != _KEY_LEN:
@@ -334,28 +371,12 @@ def parse_header(prefix: bytes) -> ContainerHeader:
     return header
 
 
-def read_header(source: os.PathLike | str | BinaryIO) -> ContainerHeader:
-    """Read just the header of a container, given a path or a binary file object."""
+def read_header(src: BinaryIO) -> ContainerHeader:
+    """Read just the header, and leave ``src`` at the start of the body."""
 
-    if hasattr(source, "read"):
-        pos = source.tell()
-        try:
-            source.seek(0)
-            prefix = source.read(len(MAGIC) + 2 + _MAX_HEADER_LEN)
-        finally:
-            source.seek(pos)
-        return parse_header(prefix)
-    with open(source, "rb") as fh:
-        prefix = fh.read(len(MAGIC) + 2 + _MAX_HEADER_LEN)
-    return parse_header(prefix)
-
-
-def looks_like_container(path: os.PathLike | str) -> bool:
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(len(MAGIC)) == MAGIC
-    except OSError:
-        return False
+    header = parse_header(src.read(len(MAGIC) + 2 + _MAX_HEADER_LEN))
+    src.seek(header.body_offset)
+    return header
 
 
 def _derive_content_key(master_key: bytes, hkdf_salt: bytes, aad: bytes) -> bytes:
@@ -400,21 +421,6 @@ def sealing_writer(
     return writer
 
 
-def encrypt_stream(
-    src: BinaryIO,
-    dst: BinaryIO,
-    credential: Credential,
-    *,
-    segment_size: int = DEFAULT_SEGMENT_SIZE,
-    progress: ProgressFn | None = None,
-    cancel: CancelFn | None = None,
-) -> None:
-    """Encrypt ``src`` into ``dst`` (both open binary file objects)."""
-
-    with sealing_writer(dst, credential, segment_size=segment_size) as container:
-        copy(src, container, segment_size, progress=progress, cancel=cancel)
-
-
 def decrypt_stream(
     src: BinaryIO,
     dst: BinaryIO,
@@ -425,9 +431,7 @@ def decrypt_stream(
 ) -> None:
     """Decrypt ``src`` into ``dst`` (both open binary file objects)."""
 
-    header = parse_header(src.read(len(MAGIC) + 2 + _MAX_HEADER_LEN))
-    src.seek(header.body_offset)
-
+    header = read_header(src)
     master_key = credential.master_key_for_decrypt(header)
     aesgcm = AESGCM(_derive_content_key(master_key, header.hkdf_salt, header.aad))
 
@@ -435,49 +439,6 @@ def decrypt_stream(
         return aesgcm.decrypt(_segment_nonce(header.nonce_prefix, index, last), segment, None)
 
     open_segments(src, dst, header.segment_size, unseal, progress=progress, cancel=cancel)
-
-
-def encrypt_file(
-    src: os.PathLike | str,
-    dst: os.PathLike | str,
-    credential: Credential,
-    *,
-    segment_size: int = DEFAULT_SEGMENT_SIZE,
-    progress: ProgressFn | None = None,
-    cancel: CancelFn | None = None,
-    overwrite: bool = False,
-) -> None:
-    from . import fsops
-
-    src = Path(src)
-    with open(src, "rb") as fin, fsops.atomic_writer(Path(dst), overwrite=overwrite) as fout:
-        encrypt_stream(
-            fin, fout, credential, segment_size=segment_size, progress=progress, cancel=cancel
-        )
-
-
-def decrypt_file(
-    src: os.PathLike | str,
-    dst: os.PathLike | str,
-    credential: Credential,
-    *,
-    progress: ProgressFn | None = None,
-    cancel: CancelFn | None = None,
-    overwrite: bool = False,
-) -> None:
-    from . import fsops
-
-    with open(Path(src), "rb") as fin, fsops.atomic_writer(Path(dst), overwrite=overwrite) as fout:
-        decrypt_stream(fin, fout, credential, progress=progress, cancel=cancel)
-
-
-def decrypt_legacy_file(
-    src: os.PathLike | str, dst: os.PathLike | str, fernet_key: bytes, *, overwrite: bool = False
-) -> None:
-    from . import fsops
-
-    with open(Path(src), "rb") as fin, fsops.atomic_writer(Path(dst), overwrite=overwrite) as fout:
-        decrypt_legacy_stream(fin, fout, fernet_key)
 
 
 def decrypt_legacy_stream(src: BinaryIO, dst: BinaryIO, fernet_key: bytes) -> None:

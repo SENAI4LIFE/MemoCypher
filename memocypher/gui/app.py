@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from .. import batch, crypto, scanner
+from .. import batch, containers, scanner
 from ..batch import (
     BatchFinished,
     BatchRunner,
@@ -20,7 +20,7 @@ from ..batch import (
 )
 from ..crypto import Credential, KeyFileCredential, PassphraseCredential, format_key_id
 from ..errors import KeyFileError, MemocypherError
-from ..fsops import CollisionPolicy, is_container_name
+from ..fsops import CollisionPolicy, is_container_name, is_legacy_container_name
 from ..keys import (
     KeyStore,
     default_key_roots,
@@ -247,13 +247,13 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
 
         enc = Card(col, self.theme, "Encrypt", self.theme.c("encrypted"))
         enc.pack(fill="x", pady=(0, SM))
-        ttk.Label(enc.body, text="Files become .mcz containers; a folder becomes one .zip.mcz archive.", style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
+        ttk.Label(enc.body, text="Each file becomes an .age file; a folder becomes one .zip.age file. Older key files write .mcz.", style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
         self.encrypt_btn = ttk.Button(enc.body, text="Encrypt selection", style="Accent.TButton", command=self.encrypt_selection)
         self.encrypt_btn.pack(fill="x")
 
         dec = Card(col, self.theme, "Decrypt", self.theme.c("plain"))
         dec.pack(fill="x", pady=(0, SM))
-        ttk.Label(dec.body, text="Selected .mcz (or legacy .enc) files are restored.", style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
+        ttk.Label(dec.body, text="Selected .age and .mcz (or legacy .enc) files are restored.", style="CardMuted.TLabel", wraplength=260).pack(anchor="w", pady=(0, SM))
         self.decrypt_btn = ttk.Button(dec.body, text="Decrypt selection", style="Accent.TButton", command=self.decrypt_selection)
         self.decrypt_btn.pack(fill="x")
 
@@ -547,7 +547,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if folders and not messagebox.askyesno(
             "Encrypt folders",
             f"{len(folders)} folder(s) will each be packed into a single "
-            "'.zip.mcz' archive. The original folders are kept.\n\nContinue?",
+            "encrypted zip file. The original folders are kept.\n\nContinue?",
             parent=self,
         ):
             return
@@ -576,11 +576,13 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.toast.show("Select one or more encrypted files.", "warning")
             return
 
-        legacy_targets = [p for p in targets if not crypto.looks_like_container(p)]
-        v1_targets = [p for p in targets if crypto.looks_like_container(p)]
+        recognised = [p for p in targets if containers.looks_like_container(p)]
+        legacy_targets = [
+            p for p in targets if p not in recognised and is_legacy_container_name(p)
+        ]
 
         credential = None
-        if v1_targets:
+        if recognised:
             credential = self._resolve_credential(for_encrypt=False)
             if credential is None:
                 return

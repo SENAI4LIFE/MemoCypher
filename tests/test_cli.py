@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -127,7 +128,7 @@ def test_recursive_run_reports_what_it_could_not_reach(
 def test_recursive_run_reports_the_files_it_skips_by_name(tmp_path, keyfile, capsys):
     src = tmp_path / "src"
     src.mkdir()
-    for name in ("a.txt", "talk.key", "voice.enc", "sealed.mcz", "own.mckey"):
+    for name in ("a.txt", "middle.age", "talk.key", "voice.enc", "own.mckey"):
         (src / name).write_text(name)
 
     def left_out(*options):
@@ -136,8 +137,9 @@ def test_recursive_run_reports_the_files_it_skips_by_name(tmp_path, keyfile, cap
         lines = capsys.readouterr().err.splitlines()
         return [line.split("left out ")[1].split(":")[0] for line in lines]
 
-    assert left_out() == ["talk.key", "voice.enc"]
-    everything = ["a.txt.mcz", "own.mckey", "sealed.mcz", "talk.key", "voice.enc"]
+    for _ in range(2):
+        assert left_out() == ["middle.age", "talk.key", "voice.enc"]
+    everything = ["a.txt.mcz", "middle.age", "own.mckey", "talk.key", "voice.enc"]
     assert left_out("-o", str(src / "vault")) == everything
     assert left_out("-o", str(src / "vault")) == everything
 
@@ -159,37 +161,57 @@ def test_missing_input_is_reported_and_exits_1(tmp_path, keyfile, capsys):
     assert cli.main(["encrypt", paths[1], "--keyfile", keyfile]) == 2
 
 
-def test_passphrase_file_roundtrip(tmp_path, passfile, monkeypatch):
-    monkeypatch.setattr(
-        "memocypher.crypto.DEFAULT_SCRYPT", cli.crypto.ScryptParams(n=1 << 12)
-    )
+@pytest.mark.parametrize("option, suffix", [([], ".age"), (["--format", "mcz"], ".mcz")])
+def test_passphrase_file_roundtrip(tmp_path, passfile, fast_scrypt, option, suffix):
     data = tmp_path / "secret.txt"
     data.write_text("top secret")
 
-    assert (
-        cli.main(
-            ["encrypt", str(data), "--passphrase-file", str(passfile), "-o", str(tmp_path / "e")]
-        )
-        == 0
-    )
-    container = next((tmp_path / "e").glob("*.mcz"))
-    assert (
-        cli.main(
-            ["decrypt", str(container), "--passphrase-file", str(passfile), "-o", str(tmp_path / "d")]
-        )
-        == 0
-    )
+    secret = ["--passphrase-file", str(passfile)]
+    assert cli.main(["encrypt", str(data), *secret, *option, "-o", str(tmp_path / "e")]) == 0
+    container = tmp_path / "e" / f"secret.txt{suffix}"
+    assert cli.main(["decrypt", str(container), *secret, "-o", str(tmp_path / "d")]) == 0
     assert (tmp_path / "d" / "secret.txt").read_text() == "top secret"
 
 
-def test_passphrase_file_with_a_byte_order_mark(tmp_path, passfile):
+def test_format_that_the_key_file_cannot_write_is_a_usage_error(tmp_path, keyfile, capsys):
+    data = tmp_path / "secret.txt"
+    data.write_text("top secret")
+    assert cli.main(["encrypt", str(data), "--keyfile", keyfile, "--format", "age"]) == 2
+    assert "k.mckey can only write .mcz files" in capsys.readouterr().err
+    assert _files(tmp_path) == ["k.mckey", "secret.txt"]
+    assert cli.main(["encrypt", str(data), "--keyfile", keyfile, "--format", "mcz"]) == 0
+
+
+def test_age_file_is_described_without_a_key_id(tmp_path, passfile, fast_scrypt, capsys):
+    data = tmp_path / "secret.txt"
+    data.write_text("top secret")
+    out = tmp_path / "out"
+    cli.main(["encrypt", str(data), "--passphrase-file", str(passfile), "-o", str(out)])
+    container = str(out / "secret.txt.age")
+
+    def output_of(*command):
+        capsys.readouterr()
+        assert cli.main(list(command)) == 0
+        return capsys.readouterr().out
+
+    assert "key id" not in output_of("keyinfo", container)
+    assert "key id" not in output_of("identify", container)
+    assert json.loads(output_of("identify", container, "--json")) == [
+        {"path": container, "type": "age", "cred": "passphrase", "key_id": None, "matches": []}
+    ]
+    assert json.loads(output_of("scan", str(out), "--json"))["encrypted"] == [
+        {"path": container, "cred": "passphrase", "key_id": None}
+    ]
+
+
+def test_passphrase_file_with_a_byte_order_mark(tmp_path, passfile, fast_scrypt):
     marked = tmp_path / "marked.txt"
     marked.write_text(passfile.read_text() + "\n", encoding="utf-8-sig")
     data = tmp_path / "secret.txt"
     data.write_text("top secret")
     out = ["-o", str(tmp_path / "out")]
     assert cli.main(["encrypt", str(data), "--passphrase-file", str(marked), *out]) == 0
-    container = str(tmp_path / "out" / "secret.txt.mcz")
+    container = str(tmp_path / "out" / "secret.txt.age")
     assert cli.main(["decrypt", container, "--passphrase-file", str(passfile), *out]) == 0
     assert (tmp_path / "out" / "secret.txt").read_text() == "top secret"
 
@@ -212,7 +234,7 @@ def test_unusable_credential_file_is_a_usage_error(tmp_path, capsys, command, op
         credential.write_bytes(content)
     assert cli.main([command, str(tmp_path / "data.enc"), option, str(credential)]) == 2
     assert capsys.readouterr().err.startswith("error: ")
-    assert not (tmp_path / "data.enc.mcz").exists()
+    assert not list(tmp_path.glob("data.enc.*"))
 
 
 def test_file_error_is_a_message_not_a_traceback(tmp_path, capsys):
@@ -263,8 +285,6 @@ def test_identify_searches_the_home_folder(tmp_path, capsys, monkeypatch, folder
 
 
 def test_scan_json(tmp_path, capsys, monkeypatch):
-    import json
-
     monkeypatch.chdir(tmp_path)
     (tmp_path / "a.txt").write_text("a")
     cli.main(["keygen", "-o", "k.mckey"])
@@ -277,10 +297,7 @@ def test_scan_json(tmp_path, capsys, monkeypatch):
     assert any(e["path"].endswith("a.txt.mcz") for e in payload["encrypted"])
 
 
-def test_interactive_passphrase_prompt_roundtrip(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "memocypher.crypto.DEFAULT_SCRYPT", cli.crypto.ScryptParams(n=1 << 12)
-    )
+def test_interactive_passphrase_prompt_roundtrip(tmp_path, monkeypatch, fast_scrypt):
     prompts = iter(["prompted secret", "prompted secret", "prompted secret"])
     monkeypatch.setattr(cli.getpass, "getpass", lambda _p="": next(prompts))
 
@@ -293,23 +310,20 @@ def test_interactive_passphrase_prompt_roundtrip(tmp_path, monkeypatch):
     data = tmp_path / "note.txt"
     data.write_text("via prompt")
     assert cli.main(["encrypt", str(data), "-o", str(tmp_path / "e")]) == 0
-    container = next((tmp_path / "e").glob("*.mcz"))
+    container = next((tmp_path / "e").glob("*.age"))
     assert cli.main(["decrypt", str(container), "-o", str(tmp_path / "d")]) == 0
     assert (tmp_path / "d" / "note.txt").read_text() == "via prompt"
 
 
-def test_pipe_passphrase_when_not_a_tty(tmp_path, monkeypatch):
+def test_pipe_passphrase_when_not_a_tty(tmp_path, monkeypatch, fast_scrypt):
     import io
 
-    monkeypatch.setattr(
-        "memocypher.crypto.DEFAULT_SCRYPT", cli.crypto.ScryptParams(n=1 << 12)
-    )
     data = tmp_path / "note.txt"
     data.write_text("via pipe")
 
     monkeypatch.setattr(cli.sys, "stdin", io.StringIO("streamed-pass\n"))
     assert cli.main(["encrypt", str(data), "-o", str(tmp_path / "e")]) == 0
-    container = next((tmp_path / "e").glob("*.mcz"))
+    container = next((tmp_path / "e").glob("*.age"))
     monkeypatch.setattr(cli.sys, "stdin", io.StringIO("streamed-pass\n"))
     assert cli.main(["decrypt", str(container), "-o", str(tmp_path / "d")]) == 0
     assert (tmp_path / "d" / "note.txt").read_text() == "via pipe"

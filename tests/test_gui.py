@@ -17,7 +17,7 @@ import pytest
 tk = pytest.importorskip("tkinter")
 ttk = pytest.importorskip("tkinter.ttk")
 
-from memocypher import crypto, keys, stream  # noqa: E402
+from memocypher import containers, crypto, keys, stream  # noqa: E402
 from memocypher.gui import dialogs, icons  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
@@ -125,9 +125,9 @@ def test_gui_encrypt_then_decrypt_roundtrip(app, tmp_path):
 
 def test_gui_asks_again_after_a_wrong_passphrase(app, tmp_path, monkeypatch, fast_scrypt):
     (tmp_path / "note.txt").write_text("hello again")
-    container = tmp_path / "note.txt.mcz"
+    container = tmp_path / "note.txt.age"
     credential = crypto.PassphraseCredential("right", fast_scrypt)
-    crypto.encrypt_file(tmp_path / "note.txt", container, credential)
+    containers.encrypt_file(tmp_path / "note.txt", container, credential)
     (tmp_path / "note.txt").unlink()
     typed = iter(["wrong", "right"])
     monkeypatch.setattr(dialogs, "ask_passphrase", lambda *a, **k: next(typed))
@@ -146,7 +146,7 @@ def test_gui_asks_again_after_a_wrong_passphrase(app, tmp_path, monkeypatch, fas
     app.tree.selection_set(f"plaintext::{tmp_path / 'more.txt'}")
     app.encrypt_selection()
     assert _pump(app, lambda: app.runner is None)
-    assert (tmp_path / "more.txt.mcz").is_file()
+    assert (tmp_path / "more.txt.age").is_file()
 
 
 def test_gui_encrypts_only_with_a_passphrase_it_can_trust(
@@ -155,8 +155,8 @@ def test_gui_encrypts_only_with_a_passphrase_it_can_trust(
     right = crypto.PassphraseCredential("right", fast_scrypt)
     for name in ("note.txt", "diary.txt"):
         (tmp_path / name).write_text(name)
-    container = tmp_path / "note.txt.mcz"
-    crypto.encrypt_file(tmp_path / "note.txt", container, right)
+    container = tmp_path / "note.txt.age"
+    containers.encrypt_file(tmp_path / "note.txt", container, right)
     monkeypatch.setattr(
         dialogs, "ask_passphrase", lambda *a, confirm, **k: "right" if confirm else "mistyped"
     )
@@ -169,7 +169,7 @@ def test_gui_encrypts_only_with_a_passphrase_it_can_trust(
     app.tree.selection_set(f"plaintext::{tmp_path / 'diary.txt'}")
     app.encrypt_selection()
     assert _pump(app, lambda: app.runner is None)
-    crypto.decrypt_file(tmp_path / "diary.txt.mcz", tmp_path / "back.txt", right)
+    containers.decrypt_file(tmp_path / "diary.txt.age", tmp_path / "back.txt", right)
     assert (tmp_path / "back.txt").read_text() == "diary.txt"
 
 

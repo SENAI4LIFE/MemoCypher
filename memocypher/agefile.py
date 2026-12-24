@@ -42,8 +42,10 @@ MAGIC = b"age-encryption.org/v1\n"
 SEGMENT_SIZE = 64 * 1024
 WORK_FACTOR = 18
 
-_FAMILY = b"age-encryption.org/"
+_ANY_VERSION = b"age-encryption.org/"
 _ARMOR = b"-----BEGIN AGE ENCRYPTED FILE-----"
+STARTS = (_ANY_VERSION, _ARMOR)
+
 _KEY_LEN = 32
 _FILE_KEY_LEN = 16
 _NONCE_LEN = 16
@@ -80,11 +82,15 @@ class Stanza:
 
 @dataclass(frozen=True)
 class Header:
-    """The parsed header. ``signed`` is the part of it that ``mac`` covers."""
+    """The parsed header. ``signed`` is the part of it that ``mac`` covers.
+
+    There is no ``key_id``, because an age file does not say which key opens it.
+    """
 
     stanzas: tuple[Stanza, ...]
     signed: bytes
     mac: bytes
+    key_id: ClassVar[None] = None
 
     @property
     def is_passphrase(self) -> bool:
@@ -120,9 +126,9 @@ class Passphrase:
 
     stanza_type = "scrypt"
 
-    def __init__(self, spellings: Sequence[str], work_factor: int = WORK_FACTOR):
+    def __init__(self, spellings: Sequence[str], work_factor: int | None = None):
         self._spellings = tuple(spellings)
-        self._work_factor = work_factor
+        self._work_factor = work_factor or WORK_FACTOR
 
     def wrap(self, file_key: bytes) -> Stanza:
         salt = os.urandom(_SALT_LEN)
@@ -271,7 +277,7 @@ def read_header(src: BinaryIO) -> Header:
     if first != MAGIC:
         if first.startswith(_ARMOR[: len(MAGIC)]):
             raise UnsupportedFormatError("age files stored as text (armor) are not supported.")
-        if first.startswith(_FAMILY):
+        if first.startswith(_ANY_VERSION):
             raise UnsupportedFormatError("This version of the age format is not supported.")
         raise UnsupportedFormatError("Not an age file.")
 

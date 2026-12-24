@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import archive, crypto, fsops
+from . import archive, containers, fsops
 from .crypto import Credential
 from .errors import CancelledError, CollisionError, MemocypherError, WrongCredentialError
 
@@ -157,13 +157,13 @@ def plan_encrypt(
 ) -> tuple[list[Job], list[Skipped]]:
     """Turn files and directories into encrypt jobs.
 
-    A file becomes ``name.mcz``. A directory becomes a single
-    ``name.zip.mcz`` archive job (the CLI's ``-r`` flag expands the directory
-    to individual files before it gets here). ``subdirs`` places a source in a
-    folder below ``out_dir``, where a link to a file keeps its own name; without
-    ``out_dir`` every output goes beside its source. ``delete_source`` applies
-    to files; a directory and the target of a link are kept and listed as
-    skipped.
+    A file becomes ``name.age``, or ``name.mcz`` when the credential writes that
+    format. A directory becomes a single ``name.zip.age`` archive job (the CLI's
+    ``-r`` flag expands the directory to individual files before it gets here).
+    ``subdirs`` places a source in a folder below ``out_dir``, where a link to a
+    file keeps its own name; without ``out_dir`` every output goes beside its
+    source. ``delete_source`` applies to files; a directory and the target of a
+    link are kept and listed as skipped.
     """
 
     jobs: list[Job] = []
@@ -178,11 +178,9 @@ def plan_encrypt(
             skipped.append(Skipped(src, str(exc)))
             continue
 
-        target_dir = _target_dir(raw, src, out_dir, subdirs)
-        if is_dir:
-            desired = target_dir / f"{src.name}.zip{fsops.CONTAINER_SUFFIX}"
-        else:
-            desired = target_dir / fsops.encrypted_name(_named_as(raw, src, out_dir))
+        name = f"{src.name}.zip" if is_dir else _named_as(raw, src, out_dir).name
+        suffix = credential.container_format.suffix
+        desired = _target_dir(raw, src, out_dir, subdirs) / f"{name}{suffix}"
 
         final = _resolve(desired, collision, planned_outputs, skipped, src)
         if final is None:
@@ -270,12 +268,12 @@ def plan_decrypt(
         name = fsops.decrypted_name(_named_as(raw, src, out_dir))
         desired = _target_dir(raw, src, out_dir, subdirs) / name
 
-        if crypto.looks_like_container(src):
+        if containers.looks_like_container(src):
             if credential is None:
                 skipped.append(Skipped(src, "no passphrase or key file supplied"))
                 continue
             try:
-                header = crypto.read_header(src)
+                header = containers.read_header(src)
             except MemocypherError as exc:
                 skipped.append(Skipped(src, f"unreadable container: {exc}"))
                 continue
@@ -301,9 +299,10 @@ def plan_decrypt(
             )
         else:
             if legacy_key is None:
-                skipped.append(
-                    Skipped(src, "legacy whole-file .enc container; pass a legacy .key")
-                )
+                reason = "not a container that MemoCypher can read"
+                if fsops.is_legacy_container_name(src):
+                    reason = "legacy whole-file .enc container; pass a legacy .key"
+                skipped.append(Skipped(src, reason))
                 continue
             final = _resolve(desired, collision, planned_outputs, skipped, src)
             if final is None:
@@ -453,13 +452,13 @@ def _execute(job: Job, progress, cancel_check) -> list[Skipped]:
     cancel = cancel_check if cancel_check else None
     options = {"progress": progress, "cancel": cancel, "overwrite": job.overwrite}
     if job.kind is JobKind.ENCRYPT:
-        crypto.encrypt_file(job.src, job.dst, job.credential, **options)
+        containers.encrypt_file(job.src, job.dst, job.credential, **options)
     elif job.kind is JobKind.ENCRYPT_ARCHIVE:
         return _execute_archive(job, options)
     elif job.kind is JobKind.DECRYPT:
-        crypto.decrypt_file(job.src, job.dst, job.credential, **options)
+        containers.decrypt_file(job.src, job.dst, job.credential, **options)
     elif job.kind is JobKind.DECRYPT_LEGACY:
-        crypto.decrypt_legacy_file(job.src, job.dst, job.legacy_key, overwrite=job.overwrite)
+        containers.decrypt_legacy_file(job.src, job.dst, job.legacy_key, overwrite=job.overwrite)
     else:  # pragma: no cover
         raise MemocypherError(f"Unknown job kind: {job.kind}")
     return []
@@ -475,7 +474,7 @@ def _execute_archive(job: Job, options: dict) -> list[Skipped]:
     tree = archive.list_folder(job.src)
     with (
         fsops.atomic_writer(job.dst, overwrite=options["overwrite"]) as out,
-        crypto.sealing_writer(out, job.credential) as container,
+        containers.sealing_writer(out, job.credential) as container,
     ):
         archive.write_zip(
             job.src, tree, container, cancel=options["cancel"], progress=options["progress"]

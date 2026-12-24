@@ -12,13 +12,14 @@ Authenticated file encryption with a desktop GUI and a command-line interface.
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-MemoCypher encrypts a file into a self-describing `.mcz` container, or packs a
-whole folder into one `.zip.mcz`. Each container is sealed with AES-256-GCM in a
-streaming construction, so files of any size are processed with constant memory
-and any truncation, reordering or modification of the ciphertext is detected:
-the output file appears only after the last segment has been verified. A
-credential is either a passphrase (stretched with scrypt) or a 256-bit key file
-that carries a stable key id.
+MemoCypher encrypts a file, or packs a whole folder into one encrypted zip. A
+passphrase writes the [age format](https://age-encryption.org/v1), whose
+specification is public, so other programs can open the file as well. A 256-bit
+key file, which carries a stable key id, writes the `.mcz` container of
+MemoCypher itself. Both formats seal the content in segments, so files of any
+size are processed with constant memory and any truncation, reordering or
+modification of the ciphertext is detected: the output file appears only after
+the last segment has been verified.
 
 ## Requirements
 
@@ -117,7 +118,10 @@ memocypher scan ./vault --json
 
 A passphrase is the default when `--keyfile` is omitted; it is requested
 interactively. For automation, `--passphrase-file FILE` reads it from the first
-line of a UTF-8 file (weaker, because the passphrase touches disk).
+line of a UTF-8 file (weaker, because the passphrase touches disk). The age
+format stretches the passphrase for every file anew, which takes about a second
+each. For a folder with many small files, pack the folder into one archive, or
+pass `--format mcz`, which stretches it once per run.
 
 Collision handling is explicit. By default an existing output is an error; pass
 `--on-collision rename|overwrite|skip` to change that. `--delete-source`
@@ -130,28 +134,30 @@ usage error.
 
 ## Workflows
 
-**Single file.** Encrypting `report.pdf` produces `report.pdf.mcz` beside it
-(or in `--out`). Decrypting restores `report.pdf`; if that name is taken,
-`rename` writes `report (2).pdf` instead of overwriting.
+**Single file.** Encrypting `report.pdf` produces `report.pdf.age` beside it
+(or in `--out`), or `report.pdf.mcz` with a key file. Decrypting restores
+`report.pdf`; if that name is taken, `rename` writes `report (2).pdf` instead of
+overwriting. The format is recognised by the content of a file, not by its name.
 
 **Whole folder as one archive.** Selecting a folder in the GUI, or passing a
 directory to `memocypher encrypt` without `-r`, packs the tree into a single
-`.zip.mcz`. The zip is encrypted while it is being written, so no readable copy
-of the folder reaches the disk. Decrypting yields the `.zip`, which you then
-extract. If any file or subfolder cannot be read, no archive is written. A
-whole drive is the exception, because it holds folders reserved for the system:
-what cannot be read there is reported as skipped. Links to other folders, on
-Windows also junctions, are not followed but reported as skipped.
+`.zip.age` or `.zip.mcz`. The zip is encrypted while it is being written, so no
+readable copy of the folder reaches the disk. Decrypting yields the `.zip`,
+which you then extract. If any file or subfolder cannot be read, no archive is
+written. A whole drive is the exception, because it holds folders reserved for
+the system: what cannot be read there is reported as skipped. Links to other
+folders, on Windows also junctions, are not followed but reported as skipped.
 
 **Every file in a folder separately.** `memocypher encrypt DIR -r` walks the
-tree and encrypts each file to its own `.mcz`, except containers (`.mcz`,
+tree and encrypts each file separately, except containers (`.age`, `.mcz`,
 `.enc`) and key files (`.mckey`, `.key`). `memocypher decrypt DIR -r` restores
 every container it finds. With `--out`, both recreate the subfolders of `DIR`
 in the output folder, except empty ones; without it, each output goes beside its
 source. Subfolders that cannot be read and links to other folders are reported
 as skipped. So are the containers and key files passed over by `encrypt`: with
-`--out` all of them, because the output folder lacks them, otherwise only `.enc`
-and `.key`, because other programs use these names too.
+`--out` all of them, because the output folder lacks them, otherwise only those
+that may be something else: `.enc` and `.key`, because other programs use these
+names too, and an `.age` or `.mcz` file without the content of a container.
 
 **Batches.** Any selection runs as one batch. A failure on one item does not
 stop the rest, and every outcome is reported. A long run can be cancelled;
@@ -177,8 +183,11 @@ cryptographic core and the interfaces.
 
 ```
 memocypher/
-  crypto.py     Container format, AES-256-GCM-HKDF STREAM, scrypt, key ids,
-                legacy Fernet reader. No filesystem or UI code.
+  stream.py     Cut a file into sealed segments and put it together again.
+  agefile.py    The age format: header, passphrase and key types.
+  crypto.py     The .mcz format, AES-256-GCM-HKDF STREAM, scrypt, key ids,
+                credentials, legacy Fernet reader. No filesystem or UI code.
+  containers.py Recognise the format of a file, encrypt and decrypt files.
   archive.py    Deflate a directory tree into one zip for archive encryption.
   keys.py       .mckey format, key generation, KeyStore discovery and matching.
   fsops.py      Atomic writes, collision policies, output naming, path checks.
@@ -189,7 +198,15 @@ memocypher/
   gui/          Tkinter application: theme tokens, widgets, dialogs, drag-drop, icons.
 ```
 
-### Container format (`memocypher/1`)
+### File formats
+
+`.age` files follow the [specification](https://age-encryption.org/v1) of the
+format. The original program opens them with `age -d report.pdf.age`, and
+MemoCypher opens what other programs encrypted with a passphrase, but not the
+variant that is stored as text (armor). The passphrase is used in Unicode NFC
+form encoded as UTF-8.
+
+`.mcz` containers have a format of their own, `memocypher/1`:
 
 ```
 magic        8 bytes   "MCYPHER1"
@@ -210,9 +227,10 @@ extension fail authentication.
 
 What MemoCypher provides:
 
-- **Confidentiality and integrity.** AES-256-GCM authenticates every segment.
-  A wrong passphrase or key file, or any change to the header or ciphertext,
-  aborts decryption with an error and without an output file.
+- **Confidentiality and integrity.** Every segment is encrypted and
+  authenticated, with ChaCha20-Poly1305 in an age file and AES-256-GCM in a
+  `.mcz` container. A wrong passphrase or key file, or any change to the header
+  or ciphertext, aborts decryption with an error and without an output file.
 - **Truncation resistance.** Removing, appending or reordering segments is
   detected, not silently accepted.
 - **Bounded memory.** Files stream a segment at a time; a multi-gigabyte file
@@ -220,10 +238,10 @@ What MemoCypher provides:
 - **No partial or clobbered files.** Output is written to a temporary file,
   flushed and fsynced, then atomically renamed. Existing files are overwritten
   only when you ask for it.
-- **Passphrase stretching.** scrypt with N = 2^17, r = 8, p = 1; the parameters
-  live in each header so they can be raised later without breaking old files.
-  A header that asks for more than eight times this cost (1 GiB of memory) is
-  rejected, so a crafted file cannot exhaust the machine.
+- **Passphrase stretching.** scrypt with r = 8, p = 1 and N = 2^18 in an age
+  file or 2^17 in a `.mcz` container; the parameters live in each header so they
+  can be raised later without breaking old files. A header that asks for more
+  than 1 GiB of memory is rejected, so a crafted file cannot exhaust the machine.
 
 What it deliberately does not claim:
 
@@ -235,11 +253,11 @@ What it deliberately does not claim:
   segment to it once verified, and deletes it if a later segment is damaged.
 - **No in-memory key protection.** Python cannot reliably zero secrets in
   memory, so no such guarantee is made.
-- **Metadata is not hidden.** A container reveals its size, that it is a
-  MemoCypher file, whether it uses a passphrase or a key file, and, in key-file
-  mode, the key id. Containers encrypted with a passphrase in the same run
-  share a salt, which shows that they belong together. Original file names are
-  not stored in the container.
+- **Metadata is not hidden.** A container reveals its size, its format, whether
+  it uses a passphrase or a key file, and, in key-file mode, the key id. `.mcz`
+  containers encrypted with a passphrase in the same run share a salt, which
+  shows that they belong together. Original file names are not stored in the
+  container.
 - **Not transport security.** It protects files at rest, not data in transit.
 
 Key management:
@@ -263,11 +281,11 @@ Ubuntu, Windows and macOS with Python 3.11 and 3.15, the oldest and the newest
 supported version. The GUI tests build a real window and skip themselves when no
 display is available, so the rest of the suite runs headless.
 
-The suite covers the container format (round trips, tamper / truncation /
-reorder detection, wrong credentials), archive packing, key files and matching,
-atomic writes and collision policies, workspace scanning, batch planning and
-execution including cancellation, the CLI, and a GUI check that drives a real
-window without entering the main loop.
+The suite covers both formats (round trips, tamper / truncation / reorder
+detection, wrong credentials, and the official test files of the age format),
+archive packing, key files and matching, atomic writes and collision policies,
+workspace scanning, batch planning and execution including cancellation, the
+CLI, and a GUI check that drives a real window without entering the main loop.
 
 ## License
 

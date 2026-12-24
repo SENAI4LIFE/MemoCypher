@@ -27,4 +27,5 @@ Thumbs.db
 
 # MemoCypher working files that should never be committed
 *.mckey
+*.age
 *.mcz

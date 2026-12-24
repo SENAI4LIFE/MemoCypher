@@ -63,8 +63,9 @@ def test_keystore_indexes_and_matches(tmp_path, keyfile_credential):
 
     blob = io.BytesIO()
     cred = keys.load_credential(a.path)
-    crypto.encrypt_stream(io.BytesIO(b"data"), blob, cred)
-    header = crypto.read_header(io.BytesIO(blob.getvalue()))
+    with crypto.sealing_writer(blob, cred) as container:
+        container.write(b"data")
+    header = crypto.parse_header(blob.getvalue())
 
     store = keys.KeyStore([tmp_path])
     refs = store.scan()

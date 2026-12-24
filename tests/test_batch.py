@@ -8,7 +8,7 @@ import zipfile
 import pytest
 from cryptography.fernet import Fernet
 
-from memocypher import batch, crypto, fsops
+from memocypher import batch, containers, crypto, fsops
 from memocypher.batch import ItemFinished, ItemProgress, ItemStatus, JobKind
 
 
@@ -30,16 +30,37 @@ def test_encrypt_then_decrypt_roundtrip(tmp_path, keyfile_credential):
     summary = batch.run(jobs)
     assert summary.success and summary.ok_count == 3
 
-    containers = sorted((tmp_path / "enc").glob("*.mcz"))
-    djobs, dskipped = batch.plan_decrypt(
-        containers, keyfile_credential, out_dir=tmp_path / "dec"
-    )
+    sealed = sorted((tmp_path / "enc").glob("*.mcz"))
+    djobs, dskipped = batch.plan_decrypt(sealed, keyfile_credential, out_dir=tmp_path / "dec")
     assert not dskipped
     dsummary = batch.run(djobs)
     assert dsummary.success
 
     for name, data in originals.items():
         assert (tmp_path / "dec" / name).read_bytes() == data
+
+
+@pytest.mark.parametrize("container_format", crypto.ContainerFormat)
+def test_the_credential_decides_the_suffix_of_the_output(tmp_path, fast_scrypt, container_format):
+    credential = crypto.PassphraseCredential(
+        "right", fast_scrypt, container_format=container_format
+    )
+    folder = tmp_path / "album"
+    folder.mkdir()
+    src = _sources(tmp_path, 1)[0]
+    jobs, _ = batch.plan_encrypt([src, folder], credential, out_dir=tmp_path / "out")
+    assert batch.run(jobs).success
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
+        f"album.zip.{container_format}", f"f0.dat.{container_format}"
+    ]
+
+
+def test_a_container_name_with_other_content_is_skipped(tmp_path, passphrase_credential):
+    notes = tmp_path / "notes.age"
+    notes.write_text("notes about the age of the house")
+    jobs, skipped = batch.plan_decrypt([notes], passphrase_credential)
+    assert not jobs
+    assert [s.reason for s in skipped] == ["not a container that MemoCypher can read"]
 
 
 def test_delete_source_only_on_success(tmp_path, keyfile_credential):
@@ -82,7 +103,7 @@ def test_source_that_cannot_be_deleted_is_reported(tmp_path, keyfile_credential,
 def test_the_target_of_a_link_is_not_deleted(tmp_path, keyfile_credential, symlink):
     src = _sources(tmp_path, 1)[0]
     enc = tmp_path / "f0.dat.mcz"
-    crypto.encrypt_file(src, enc, keyfile_credential)
+    containers.encrypt_file(src, enc, keyfile_credential)
     key = Fernet.generate_key()
     old = tmp_path / "old.enc"
     old.write_bytes(Fernet(key).encrypt(b"payload"))
@@ -102,7 +123,7 @@ def test_the_target_of_a_link_is_not_deleted(tmp_path, keyfile_credential, symli
 
 def test_one_failure_does_not_abort_batch(tmp_path, keyfile_credential):
     good = tmp_path / "good.mcz"
-    crypto.encrypt_file(_sources(tmp_path, 1)[0], good, keyfile_credential)
+    containers.encrypt_file(_sources(tmp_path, 1)[0], good, keyfile_credential)
     bad = tmp_path / "bad.mcz"
     bad.write_bytes(crypto.MAGIC + b"\x00\x04junk")
 
@@ -116,7 +137,7 @@ def test_wrong_credential_fails_that_item_only(tmp_path):
     cred_b = crypto.KeyFileCredential(os.urandom(32))
     src = _sources(tmp_path, 1)[0]
     enc = tmp_path / "x.mcz"
-    crypto.encrypt_file(src, enc, cred_a)
+    containers.encrypt_file(src, enc, cred_a)
 
     jobs, _ = batch.plan_decrypt([enc], cred_b, out_dir=tmp_path / "out")
     summary = batch.run(jobs)
@@ -171,7 +192,7 @@ def test_output_that_appears_after_planning_is_not_overwritten(tmp_path, keyfile
         jobs, _ = batch.plan_encrypt([folder], keyfile_credential, **options)
     elif kind == "container":
         enc = tmp_path / "f0.dat.mcz"
-        crypto.encrypt_file(src, enc, keyfile_credential)
+        containers.encrypt_file(src, enc, keyfile_credential)
         jobs, _ = batch.plan_decrypt([enc], keyfile_credential, **options)
     elif kind == "legacy":
         key = Fernet.generate_key()
@@ -199,7 +220,7 @@ def test_overwrite_policy_replaces_the_output(tmp_path, keyfile_credential):
     )
     assert not skipped
     assert batch.run(jobs).success
-    assert crypto.read_header(enc).key_id == keyfile_credential.key_id
+    assert containers.read_header(enc).key_id == keyfile_credential.key_id
 
 
 def test_two_inputs_same_output_name_do_not_both_win(tmp_path, keyfile_credential):
@@ -238,7 +259,7 @@ def test_a_run_never_replaces_its_own_output(
             os.link(first, second)
 
     summary = batch.run(jobs, on_event=None if drive_tells_them_apart else link_them)
-    crypto.decrypt_file(first, tmp_path / "back", keyfile_credential)
+    containers.decrypt_file(first, tmp_path / "back", keyfile_credential)
     assert (tmp_path / "back").read_text() == "one"
     if first.samefile(second):
         assert [r.status for r in summary.results] == [ItemStatus.OK, ItemStatus.FAILED]
@@ -330,7 +351,7 @@ def test_archive_job_with_its_output_inside_the_folder(tmp_path, keyfile_credent
     jobs, _ = batch.plan_encrypt([folder], keyfile_credential, out_dir=folder / "vault")
     assert batch.run(jobs).success
     back = tmp_path / "project.zip"
-    crypto.decrypt_file(folder / "vault" / "project.zip.mcz", back, keyfile_credential)
+    containers.decrypt_file(folder / "vault" / "project.zip.mcz", back, keyfile_credential)
     with zipfile.ZipFile(back) as zf:
         assert zf.namelist() == ["f.txt"]
 

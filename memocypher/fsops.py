@@ -29,7 +29,7 @@ from .errors import CollisionError, MemocypherError
 
 TakenFn = Callable[[Path], bool]
 
-CONTAINER_SUFFIX = ".mcz"
+CONTAINER_SUFFIXES = (".age", ".mcz")
 KEYFILE_SUFFIX = ".mckey"
 LEGACY_CONTAINER_SUFFIXES = (".enc",)
 LEGACY_KEYFILE_SUFFIXES = (".key",)
@@ -268,44 +268,41 @@ def first_free_name(path: Path, taken: TakenFn, *, limit: int = 10_000) -> Path:
 def _split_compound_suffix(path: Path) -> tuple[str, str]:
     """Split ``archive.tar.gz`` into ``('archive', '.tar.gz')`` for known pairs."""
 
-    name = path.name
-    for suffix in (CONTAINER_SUFFIX, *LEGACY_CONTAINER_SUFFIXES):
-        if name.endswith(suffix) and len(name) > len(suffix):
-            inner = name[: -len(suffix)]
-            base, dot, ext = inner.rpartition(".")
-            if dot:
-                return base, f".{ext}{suffix}"
-            return inner, suffix
-    p = Path(name)
+    inner, suffix = _split_container_suffix(path)
+    if suffix:
+        base, dot, ext = inner.rpartition(".")
+        return (base, f".{ext}{suffix}") if dot else (inner, suffix)
+    p = Path(path.name)
     return p.stem, p.suffix
 
 
-def encrypted_name(source: Path) -> str:
-    return f"{Path(source).name}{CONTAINER_SUFFIX}"
+def _split_container_suffix(path: Path) -> tuple[str, str]:
+    """Split off the suffix of a container; it is empty for any other name."""
+
+    name = Path(path).name
+    for suffix in CONTAINER_SUFFIXES + LEGACY_CONTAINER_SUFFIXES:
+        if name.lower().endswith(suffix) and len(name) > len(suffix):
+            return name[: -len(suffix)], name[-len(suffix) :]
+    return name, ""
 
 
 def decrypted_name(container: Path) -> str:
     """Best guess at the original name for a decrypted container."""
 
-    name = Path(container).name
-    for suffix in (CONTAINER_SUFFIX, *LEGACY_CONTAINER_SUFFIXES):
-        if name.endswith(suffix) and len(name) > len(suffix):
-            return name[: -len(suffix)]
-    return f"{Path(container).stem or name}.decrypted"
+    name, suffix = _split_container_suffix(container)
+    return name if suffix else f"{Path(container).stem or name}.decrypted"
 
 
 def is_container_name(path: Path) -> bool:
-    name = Path(path).name.lower()
-    return name.endswith(CONTAINER_SUFFIX) or any(
-        name.endswith(s) for s in LEGACY_CONTAINER_SUFFIXES
-    )
+    return Path(path).name.lower().endswith(CONTAINER_SUFFIXES + LEGACY_CONTAINER_SUFFIXES)
+
+
+def is_legacy_container_name(path: Path) -> bool:
+    return Path(path).name.lower().endswith(LEGACY_CONTAINER_SUFFIXES)
 
 
 def is_keyfile_name(path: Path) -> bool:
-    name = Path(path).name.lower()
-    return name.endswith(KEYFILE_SUFFIX) or any(
-        name.endswith(s) for s in LEGACY_KEYFILE_SUFFIXES
-    )
+    return Path(path).name.lower().endswith((KEYFILE_SUFFIX, *LEGACY_KEYFILE_SUFFIXES))
 
 
 def validate_source_file(path: Path) -> Path:

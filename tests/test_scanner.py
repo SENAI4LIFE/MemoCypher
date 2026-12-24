@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from memocypher import crypto, keys, scanner
+from memocypher import containers, keys, scanner
 from memocypher.errors import MemocypherError
 
 
 def test_scan_buckets(sample_tree, keyfile_credential):
-    crypto.encrypt_file(
+    containers.encrypt_file(
         sample_tree / "notes.txt", sample_tree / "notes.txt.mcz", keyfile_credential
     )
     keys.generate_keyfile(sample_tree / "fam")
@@ -33,7 +33,7 @@ def test_scan_non_recursive(sample_tree):
 
 
 def test_encrypted_entry_exposes_key_id(sample_tree, keyfile_credential):
-    crypto.encrypt_file(
+    containers.encrypt_file(
         sample_tree / "photo.raw", sample_tree / "photo.raw.mcz", keyfile_credential
     )
     ws = scanner.scan(sample_tree)
@@ -45,7 +45,7 @@ def test_encrypted_entry_exposes_key_id(sample_tree, keyfile_credential):
 def test_key_ref_for_links_entry_to_keyfile(sample_tree):
     ref = keys.generate_keyfile(sample_tree / "fam")
     cred = keys.load_credential(ref.path)
-    crypto.encrypt_file(sample_tree / "notes.txt", sample_tree / "notes.txt.mcz", cred)
+    containers.encrypt_file(sample_tree / "notes.txt", sample_tree / "notes.txt.mcz", cred)
     ws = scanner.scan(sample_tree)
     entry = next(e for e in ws.encrypted if e.name == "notes.txt.mcz")
     linked = ws.key_ref_for(entry)

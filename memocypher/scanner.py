@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import fsops
-from .crypto import ContainerHeader, read_header
+from .containers import Header, read_header
 from .errors import MemocypherError
 from .keys import KeyRef, KeyStore
 
@@ -22,7 +22,7 @@ class FileEntry:
     size: int
     modified: float
     kind: str
-    container: ContainerHeader | None = None
+    container: Header | None = None
     container_error: str = ""
     child_count: int = 0
 
@@ -133,7 +133,7 @@ def scan(
                 FileEntry(path, stat.st_size, stat.st_mtime, "keyfile")
             )
         elif fsops.is_container_name(path):
-            header: ContainerHeader | None = None
+            header: Header | None = None
             err = ""
             try:
                 header = read_header(path)

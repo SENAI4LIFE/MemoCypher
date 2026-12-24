@@ -23,7 +23,7 @@ import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from . import __version__, crypto, fsops
+from . import __version__, containers, fsops
 from .batch import (
     ItemFinished,
     ItemStatus,
@@ -32,7 +32,14 @@ from .batch import (
     plan_encrypt,
     run,
 )
-from .crypto import Credential, KeyFileCredential, PassphraseCredential, format_key_id
+from .crypto import (
+    ContainerFormat,
+    ContainerHeader,
+    Credential,
+    KeyFileCredential,
+    PassphraseCredential,
+    format_key_id,
+)
 from .errors import KeyFileError, MemocypherError
 from .keys import (
     KeyStore,
@@ -50,7 +57,7 @@ EXIT_USAGE = 2
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="memocypher",
-        description="Authenticated file encryption (AES-256-GCM streaming).",
+        description="Encrypt and decrypt files, in the age format or as .mcz containers.",
     )
     parser.add_argument("--version", action="version", version=f"MemoCypher {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -104,8 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_enc = sub.add_parser("encrypt", help="encrypt files or folders")
     add_common_io(p_enc)
     add_credential_opts(p_enc)
+    p_enc.add_argument(
+        "--format",
+        choices=[f.value for f in ContainerFormat],
+        help="format to write with a passphrase (default: age). With mcz the passphrase "
+        "is stretched once per run instead of once per file. A key file has its own format",
+    )
 
-    p_dec = sub.add_parser("decrypt", help="decrypt .mcz (or legacy .enc) files")
+    p_dec = sub.add_parser("decrypt", help="decrypt .age and .mcz (or legacy .enc) files")
     add_common_io(p_dec)
     add_credential_opts(p_dec)
     p_dec.add_argument(
@@ -163,23 +176,29 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _resolve_credential(args, *, confirm: bool) -> Credential:
+    wanted = getattr(args, "format", None)
     if getattr(args, "keyfile", None):
         try:
-            return KeyFileCredential(load_key_bytes(args.keyfile), source=args.keyfile)
+            key = KeyFileCredential(load_key_bytes(args.keyfile), source=args.keyfile)
         except KeyFileError as exc:
             raise SystemExitCode(EXIT_USAGE, f"error: {exc}") from exc
+        if wanted not in (None, key.container_format):
+            only = f"{args.keyfile.name} can only write {key.container_format.suffix} files"
+            raise SystemExitCode(EXIT_USAGE, f"error: {only}")
+        return key
+    container_format = ContainerFormat(wanted or ContainerFormat.AGE)
     if getattr(args, "passphrase_file", None):
         text = Path(args.passphrase_file).read_text(encoding="utf-8-sig").splitlines()
         if not text or not text[0]:
             raise SystemExitCode(EXIT_USAGE, "error: passphrase file is empty")
-        return PassphraseCredential(text[0])
+        return PassphraseCredential(text[0], container_format=container_format)
     interactive = bool(sys.stdin) and sys.stdin.isatty()
     first = _read_secret("Passphrase: ", interactive)
     if not first:
         raise SystemExitCode(EXIT_USAGE, "error: empty passphrase")
     if confirm and interactive and _read_secret("Confirm passphrase: ", interactive) != first:
         raise SystemExitCode(EXIT_USAGE, "error: passphrases did not match")
-    return PassphraseCredential(first)
+    return PassphraseCredential(first, container_format=container_format)
 
 
 def _read_secret(prompt: str, interactive: bool) -> str:
@@ -255,13 +274,15 @@ def _expand(
 def _is_expected(path: Path, out: Path | None) -> bool:
     """Whether a container or key file may be passed over without a word.
 
-    Without ``out`` it stays beside the new containers, so only a name that
-    other programs use too is worth a report. With ``out`` it is missing there,
-    unless it already is in that folder.
+    Without ``out`` it stays beside the new containers, so only a file that has
+    the name of one but another content, or a name that other programs use too,
+    is worth a report. With ``out`` it is missing there, unless it already is in
+    that folder.
     """
 
     if out is None:
-        return path.name.lower().endswith((fsops.CONTAINER_SUFFIX, fsops.KEYFILE_SUFFIX))
+        is_key = path.name.lower().endswith(fsops.KEYFILE_SUFFIX)
+        return is_key or containers.looks_like_container(path)
     return out.expanduser().resolve() in path.resolve().parents
 
 
@@ -288,7 +309,7 @@ def _run_batch(args, *, want: str) -> int:
     try:
         if want == "decrypt" and getattr(args, "legacy_key", None):
             legacy_key = Path(args.legacy_key).read_bytes().strip()
-        if want == "encrypt" or _needs_v1_credential(targets):
+        if want == "encrypt" or any(map(containers.looks_like_container, targets)):
             credential = _resolve_credential(args, confirm=(want == "encrypt"))
     except SystemExitCode as exc:
         print(exc.message, file=sys.stderr)
@@ -344,10 +365,6 @@ def _run_batch(args, *, want: str) -> int:
     return EXIT_OK if summary.success and not summary.skipped else EXIT_FAILURE
 
 
-def _needs_v1_credential(files: list[Path]) -> bool:
-    return any(crypto.looks_like_container(f) for f in files)
-
-
 def _summary_dict(summary) -> dict:
     return {
         "ok": summary.ok_count,
@@ -387,11 +404,15 @@ def _cmd_keyinfo(args) -> int:
     path = Path(args.path)
     if fsops.is_container_name(path):
         try:
-            header = crypto.read_header(path)
+            header = containers.read_header(path)
         except MemocypherError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return EXIT_FAILURE
         print(f"path:    {path}")
+        if not isinstance(header, ContainerHeader):
+            print("type:    age file")
+            print(f"cred:    {header.cred}")
+            return EXIT_OK
         print(f"type:    MemoCypher container v{header.version}")
         print(f"cred:    {header.cred}")
         print(f"key id:  {format_key_id(header.key_id)}")
@@ -424,15 +445,16 @@ def _cmd_identify(args) -> int:
         entry: dict = {"path": str(path)}
         if not path.is_file():
             entry["error"] = "not a file"
-        elif not crypto.looks_like_container(path):
+        elif not containers.looks_like_container(path):
             entry["type"] = "legacy-or-unknown"
         else:
             try:
-                header = crypto.read_header(path)
-                entry["type"] = "memocypher"
+                header = containers.read_header(path)
+                entry["type"] = "memocypher" if isinstance(header, ContainerHeader) else "age"
                 entry["cred"] = header.cred
                 entry["key_id"] = header.key_id
-                entry["matches"] = [str(r.path) for r in store.match(header.key_id)]
+                matches = store.match(header.key_id) if header.key_id else []
+                entry["matches"] = [str(r.path) for r in matches]
             except MemocypherError as exc:
                 entry["error"] = str(exc)
         report.append(entry)
@@ -445,11 +467,12 @@ def _cmd_identify(args) -> int:
         if "error" in entry:
             print(f"  error: {entry['error']}")
             continue
-        if entry.get("type") != "memocypher":
-            print("  not a MemoCypher v1 container")
+        if entry["type"] == "legacy-or-unknown":
+            print("  not a container that MemoCypher can read")
             continue
         print(f"  cred:   {entry['cred']}")
-        print(f"  key id: {format_key_id(entry['key_id'])}")
+        if entry["key_id"]:
+            print(f"  key id: {format_key_id(entry['key_id'])}")
         if entry["cred"] == "keyfile":
             if entry["matches"]:
                 for match in entry["matches"]:
