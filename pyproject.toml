@@ -27,7 +27,7 @@ classifiers = [
   "Topic :: Security :: Cryptography",
   "Topic :: Utilities",
 ]
-dependencies = ["cryptography>=41"]
+dependencies = ["cryptography>=48"]
 
 [project.optional-dependencies]
 dnd = ["tkinterdnd2>=0.4"]

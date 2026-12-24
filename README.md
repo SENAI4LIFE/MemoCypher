@@ -71,7 +71,7 @@ python -m pip install ".[dnd]"
 To run straight from a checkout without installing:
 
 ```
-python -m pip install cryptography
+python -m pip install "cryptography>=48"
 python -m memocypher            # GUI
 python -m memocypher --help     # CLI
 ```
