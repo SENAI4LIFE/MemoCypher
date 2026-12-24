@@ -82,6 +82,8 @@ class SegmentedControl(ttk.Frame):
             btn.configure(
                 bg=c["accent"] if active else c["surface_alt"],
                 fg=c["accent_text"] if active else c["muted"],
+                highlightbackground=c["border"],
+                highlightcolor=c["focus_ring"],
                 activebackground=c["accent_hover"] if active else c["border"],
                 activeforeground=c["accent_text"] if active else c["text"],
             )

@@ -324,6 +324,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             opt.body,
             text=tr("Delete each source after success"),
             variable=self.delete_after,
+            style="Card.TCheckbutton",
         ).pack(anchor="w")
 
     def _build_results(self, body: ttk.Frame) -> None:

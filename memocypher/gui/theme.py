@@ -176,6 +176,7 @@ class Theme:
         )
         style.map("Ghost.TButton", background=[("active", colors["surface_alt"])])
 
+        edges = dict.fromkeys(("bordercolor", "lightcolor", "darkcolor"), colors["border"])
         for name in ("TEntry", "TCombobox"):
             style.configure(
                 name,
@@ -183,9 +184,11 @@ class Theme:
                 background=colors["surface_alt"],
                 foreground=colors["text"],
                 insertcolor=colors["text"],
+                arrowcolor=colors["text"],
                 borderwidth=1,
                 relief="flat",
                 padding=SM,
+                **edges,
             )
             style.map(
                 name,
@@ -201,6 +204,7 @@ class Theme:
             rowheight=28,
             borderwidth=0,
             font=base,
+            **edges,
         )
         style.configure(
             "Treeview.Heading",
@@ -226,12 +230,26 @@ class Theme:
         )
         style.configure("TSeparator", background=colors["border"])
         style.configure(
-            "TCheckbutton",
-            background=colors["bg"],
-            foreground=colors["text"],
-            font=small,
+            "TScrollbar",
+            background=colors["surface_alt"],
+            troughcolor=colors["surface"],
+            arrowcolor=colors["muted"],
+            **edges,
         )
-        style.map("TCheckbutton", background=[("active", colors["bg"])])
+        style.map("TScrollbar", background=[("active", colors["border"])])
+        for name, surface in (("TCheckbutton", "bg"), ("Card.TCheckbutton", "surface")):
+            style.configure(
+                name, background=colors[surface], foreground=colors["text"], font=small
+            )
+            style.map(name, background=[("active", colors[surface])])
+
+        for option, name in (
+            ("background", "surface_alt"),
+            ("foreground", "text"),
+            ("selectBackground", "accent"),
+            ("selectForeground", "accent_text"),
+        ):
+            root.option_add(f"*TCombobox*Listbox.{option}", colors[name])
 
 
 def _pick(family_candidates, available: set[str], fallback: str) -> str:
