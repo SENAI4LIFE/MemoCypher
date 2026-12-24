@@ -77,3 +77,37 @@ jobs:
           name: memocypher-reader
           path: web/dist/memocypher-reader.html
           if-no-files-found: error
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+      - run: "python -m pip install --require-hashes --only-binary :all: -r windows/requirements.txt"
+      - run: python -m PyInstaller --noconfirm windows/memocypher.spec
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp windows\memocypher.iss'
+      - name: Take a picture of the window
+        continue-on-error: true
+        run: |
+          Set-DisplayResolution -Width 1366 -Height 768 -Force
+          Start-Process dist\MemoCypher\memocypher-gui.exe web\test\fixtures
+          Start-Sleep 10
+          Add-Type -AssemblyName System.Drawing
+          $picture = [System.Drawing.Bitmap]::new(1366, 768)
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $picture.Save("$PWD\dist\window.png")
+          Stop-Process -Name memocypher-gui
+      - run: python -m pip install "pytest>=7"
+      - run: python -m pytest windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: memocypher-windows
+          path: |
+            dist/memocypher-*-setup.exe
+            dist/window.png
+          if-no-files-found: error

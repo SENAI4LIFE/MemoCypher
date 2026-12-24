@@ -26,6 +26,9 @@ with nothing to install.
 
 ## Requirements
 
+The [installer for Windows](#windows-without-python) needs Windows 10 or newer in
+its 64-bit edition and brings everything else. Any other installation needs:
+
 - Python 3.11 or newer on Windows, macOS or Linux
 - [`cryptography`](https://cryptography.io/) (installed automatically)
 - For the GUI only: Tkinter and a graphical session. Tkinter ships with the
@@ -38,6 +41,26 @@ with nothing to install.
 - Optional: `tkinterdnd2` for drag-and-drop into the window.
 
 ## Installation
+
+### Windows, without Python
+
+The installer brings the program with Python and the libraries. It speaks
+English and Brazilian Portuguese, installs for the current user, which takes no
+administrator, and adds MemoCypher to the Start menu. From then on a double click
+on an `.age` or `.mcz` file decrypts it: the window asks for the passphrase, or
+uses the key file that fits if it has found it.
+
+There is no release of it yet. Every run of the
+[CI workflow](https://github.com/SENAI4LIFE/MemoCypher/actions/workflows/ci.yml)
+keeps the one it built, as the artifact `memocypher-windows`, for 90 days and for
+users who are signed in to GitHub. It can also be [built](#development).
+
+- The installer carries no signature, so Windows warns of an unknown publisher.
+- The command line is `memocypher.exe` in the folder of the program, by default
+  `%LOCALAPPDATA%\Programs\MemoCypher`.
+- Removing the program leaves the settings and key files in `~/.memocypher`.
+
+### With Python
 
 Install from a checkout with pipx (recommended) or pip:
 
@@ -244,6 +267,8 @@ memocypher/
                 icons, and the texts in Portuguese.
 web/            The page for browsers. build.js puts the sources and the library
                 age-encryption, from the author of age, into one HTML file.
+windows/        The installer for Windows. PyInstaller puts the program, Python and
+                the libraries into a folder, Inno Setup packs it.
 ```
 
 ### File formats
@@ -362,6 +387,19 @@ npm test
 
 They use Chromium, unless the variable `MEMOCYPHER_BROWSER` says `firefox` or
 `webkit`.
+
+The installer is built on Windows, with Python 3.15 and
+[Inno Setup](https://jrsoftware.org/isinfo.php) 6.7:
+
+```
+python -m pip install --require-hashes -r windows/requirements.txt
+python -m PyInstaller --noconfirm windows/memocypher.spec
+iscc windows/memocypher.iss            # -> dist/memocypher-1.0.0-setup.exe
+python -m pytest windows
+```
+
+The last command tests it by installing, using and removing the program, so it
+also removes a version that was installed before.
 
 ## License
 
