@@ -50,6 +50,7 @@ class Job:
     credential: Credential | None = None
     legacy_key: bytes | None = None
     delete_source: bool = False
+    overwrite: bool = False
     total_bytes: int = 0
 
 
@@ -193,6 +194,7 @@ def plan_encrypt(
                 dst=final,
                 credential=credential,
                 delete_source=delete_source and _may_delete(raw, src, skipped),
+                overwrite=collision is fsops.CollisionPolicy.OVERWRITE,
                 total_bytes=_tree_size(src) if is_dir else src.stat().st_size,
             )
         )
@@ -292,6 +294,7 @@ def plan_decrypt(
                     dst=final,
                     credential=credential,
                     delete_source=delete_source and _may_delete(raw, src, skipped),
+                    overwrite=collision is fsops.CollisionPolicy.OVERWRITE,
                     total_bytes=src.stat().st_size,
                 )
             )
@@ -312,6 +315,7 @@ def plan_decrypt(
                     dst=final,
                     legacy_key=legacy_key,
                     delete_source=delete_source and _may_delete(raw, src, skipped),
+                    overwrite=collision is fsops.CollisionPolicy.OVERWRITE,
                     total_bytes=src.stat().st_size,
                 )
             )
@@ -412,22 +416,24 @@ def _execute(job: Job, progress, cancel_check) -> list[Skipped]:
     """Run one job and return what it had to leave out."""
 
     cancel = cancel_check if cancel_check else None
+    options = {"progress": progress, "cancel": cancel, "overwrite": job.overwrite}
     if job.kind is JobKind.ENCRYPT:
-        crypto.encrypt_file(job.src, job.dst, job.credential, progress=progress, cancel=cancel)
+        crypto.encrypt_file(job.src, job.dst, job.credential, **options)
     elif job.kind is JobKind.ENCRYPT_ARCHIVE:
-        return _execute_archive(job, progress, cancel)
+        return _execute_archive(job, options)
     elif job.kind is JobKind.DECRYPT:
-        crypto.decrypt_file(job.src, job.dst, job.credential, progress=progress, cancel=cancel)
+        crypto.decrypt_file(job.src, job.dst, job.credential, **options)
     elif job.kind is JobKind.DECRYPT_LEGACY:
-        crypto.decrypt_legacy_file(job.src, job.dst, job.legacy_key)
+        crypto.decrypt_legacy_file(job.src, job.dst, job.legacy_key, overwrite=job.overwrite)
     else:  # pragma: no cover
         raise MemocypherError(f"Unknown job kind: {job.kind}")
     return []
 
 
-def _execute_archive(job: Job, progress, cancel) -> list[Skipped]:
+def _execute_archive(job: Job, options: dict) -> list[Skipped]:
     """Zip the folder into a private temp file, encrypt it, then delete the zip."""
 
+    cancel = options["cancel"]
     skipped: list[Skipped] = []
     tmp_dir = Path(tempfile.mkdtemp(prefix="memocypher-arc-"))
     try:
@@ -441,7 +447,7 @@ def _execute_archive(job: Job, progress, cancel) -> list[Skipped]:
         if cancel is not None and cancel():
             raise CancelledError("Operation cancelled.")
         job.total_bytes = zip_path.stat().st_size
-        crypto.encrypt_file(zip_path, job.dst, job.credential, progress=progress, cancel=cancel)
+        crypto.encrypt_file(zip_path, job.dst, job.credential, **options)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     return skipped

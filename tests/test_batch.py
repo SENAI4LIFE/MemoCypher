@@ -4,6 +4,7 @@ import errno
 import os
 import zipfile
 
+import pytest
 from cryptography.fernet import Fernet
 
 from memocypher import batch, crypto, fsops
@@ -156,6 +157,47 @@ def test_a_link_gives_its_name_to_the_output(tmp_path, keyfile_credential, symli
     )
     assert batch.run(jobs).success
     assert (enc.parent / "vault").read_bytes() == src.read_bytes()
+
+
+@pytest.mark.parametrize("kind", ["file", "folder", "container", "legacy"])
+def test_output_that_appears_after_planning_is_not_overwritten(tmp_path, keyfile_credential, kind):
+    options = {"out_dir": tmp_path / "out", "delete_source": True}
+    src = _sources(tmp_path, 1)[0]
+    if kind == "folder":
+        folder = tmp_path / "folder"
+        folder.mkdir()
+        jobs, _ = batch.plan_encrypt([folder], keyfile_credential, **options)
+    elif kind == "container":
+        enc = tmp_path / "f0.dat.mcz"
+        crypto.encrypt_file(src, enc, keyfile_credential)
+        jobs, _ = batch.plan_decrypt([enc], keyfile_credential, **options)
+    elif kind == "legacy":
+        key = Fernet.generate_key()
+        enc = tmp_path / "old.enc"
+        enc.write_bytes(Fernet(key).encrypt(b"payload"))
+        jobs, _ = batch.plan_decrypt([enc], None, legacy_key=key, **options)
+    else:
+        jobs, _ = batch.plan_encrypt([src], keyfile_credential, **options)
+
+    jobs[0].dst.parent.mkdir()
+    jobs[0].dst.write_bytes(b"written meanwhile")
+    summary = batch.run(jobs)
+    assert summary.failed_count == 1
+    assert "already exists" in summary.results[0].message
+    assert jobs[0].dst.read_bytes() == b"written meanwhile"
+    assert jobs[0].src.exists()
+
+
+def test_overwrite_policy_replaces_the_output(tmp_path, keyfile_credential):
+    src = _sources(tmp_path, 1)[0]
+    enc = tmp_path / "f0.dat.mcz"
+    enc.write_bytes(b"already here")
+    jobs, skipped = batch.plan_encrypt(
+        [src], keyfile_credential, collision=fsops.CollisionPolicy.OVERWRITE
+    )
+    assert not skipped
+    assert batch.run(jobs).success
+    assert crypto.read_header(enc).key_id == keyfile_credential.key_id
 
 
 def test_two_inputs_same_output_name_do_not_both_win(tmp_path, keyfile_credential):

@@ -438,11 +438,12 @@ def encrypt_file(
     segment_size: int = DEFAULT_SEGMENT_SIZE,
     progress: ProgressFn | None = None,
     cancel: CancelFn | None = None,
+    overwrite: bool = False,
 ) -> None:
     from . import fsops
 
     src = Path(src)
-    with open(src, "rb") as fin, fsops.atomic_writer(Path(dst)) as fout:
+    with open(src, "rb") as fin, fsops.atomic_writer(Path(dst), overwrite=overwrite) as fout:
         encrypt_stream(
             fin, fout, credential, segment_size=segment_size, progress=progress, cancel=cancel
         )
@@ -455,19 +456,20 @@ def decrypt_file(
     *,
     progress: ProgressFn | None = None,
     cancel: CancelFn | None = None,
+    overwrite: bool = False,
 ) -> ContainerHeader:
     from . import fsops
 
-    with open(Path(src), "rb") as fin, fsops.atomic_writer(Path(dst)) as fout:
+    with open(Path(src), "rb") as fin, fsops.atomic_writer(Path(dst), overwrite=overwrite) as fout:
         return decrypt_stream(fin, fout, credential, progress=progress, cancel=cancel)
 
 
 def decrypt_legacy_file(
-    src: os.PathLike | str, dst: os.PathLike | str, fernet_key: bytes
+    src: os.PathLike | str, dst: os.PathLike | str, fernet_key: bytes, *, overwrite: bool = False
 ) -> None:
     from . import fsops
 
-    with open(Path(src), "rb") as fin, fsops.atomic_writer(Path(dst)) as fout:
+    with open(Path(src), "rb") as fin, fsops.atomic_writer(Path(dst), overwrite=overwrite) as fout:
         decrypt_legacy_stream(fin, fout, fernet_key)
 
 
