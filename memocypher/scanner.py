@@ -105,11 +105,11 @@ def scan(
 
     root = Path(root).expanduser().resolve()
     if not os.path.isdir(root):
-        raise MemocypherError(f"Not a directory: {root}")
+        raise MemocypherError("Not a directory: {path}", path=root)
     try:
         children = sorted(root.iterdir(), key=lambda p: p.name.lower())
     except OSError as exc:
-        raise MemocypherError(f"Directory is not readable: {exc}") from exc
+        raise MemocypherError("Directory is not readable: {error}", error=str(exc)) from exc
 
     store = KeyStore()
     store.add_root(root, recursive=recursive)
@@ -148,8 +148,10 @@ def scan(
             err = ""
             try:
                 header = read_header(path)
-            except (MemocypherError, OSError) as exc:
-                err = "" if is_legacy(path) else str(exc)
+            except MemocypherError as exc:
+                err = "" if is_legacy(path) else exc.message
+            except OSError as exc:
+                err = str(exc)
             ws.encrypted.append(
                 FileEntry(
                     path,

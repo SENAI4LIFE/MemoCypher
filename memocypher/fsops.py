@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import CollisionError, MemocypherError
+from .messages import Message
 
 TakenFn = Callable[[Path], bool]
 
@@ -185,7 +186,7 @@ def list_tree(root: Path) -> Tree:
         here = Path(dirpath)
         dirnames.sort()
         links = [n for n in dirnames if os.path.islink(here / n) or _is_junction(here / n)]
-        tree.left_out += [(here / name, "link to a folder") for name in links]
+        tree.left_out += [(here / name, Message("link to a folder")) for name in links]
         dirnames[:] = [name for name in dirnames if name not in links]
         found = len(tree.files)
         for name in sorted(filenames):
@@ -194,14 +195,15 @@ def list_tree(root: Path) -> Tree:
                 regular = stat.S_ISREG(path.stat().st_mode)
             except OSError as error:
                 if os.path.islink(path):
-                    tree.left_out.append((path, f"link not followed: {error.strerror}"))
+                    reason = Message("link not followed: {error}", error=error.strerror)
+                    tree.left_out.append((path, reason))
                 else:
                     tree.unreadable.append(error)
                 continue
             if regular:
                 tree.files.append(path)
             else:
-                tree.left_out.append((path, "not a regular file"))
+                tree.left_out.append((path, Message("not a regular file")))
         if here != Path(root) and len(tree.files) == found and not dirnames:
             tree.empty_dirs.append(here)
     return tree
@@ -239,7 +241,7 @@ def resolve_collision(
         raise CollisionError(path)
     if policy is CollisionPolicy.RENAME:
         return first_free_name(path, is_taken)
-    raise MemocypherError(f"Unknown collision policy: {policy!r}")
+    raise ValueError(f"Unknown collision policy: {policy!r}")
 
 
 def iter_name_candidates(path: Path) -> Iterator[Path]:
@@ -262,7 +264,7 @@ def first_free_name(path: Path, taken: TakenFn, *, limit: int = 10_000) -> Path:
             return candidate
         if offset > limit:
             break
-    raise MemocypherError(f"Could not find a free name near {path}")
+    raise MemocypherError("Could not find a free name near {path}", path=path)
 
 
 def _split_compound_suffix(path: Path) -> tuple[str, str]:
@@ -304,20 +306,20 @@ def is_keyfile_name(path: Path) -> bool:
 def validate_source_file(path: Path) -> Path:
     resolved = Path(path).expanduser().resolve()
     if not resolved.exists():
-        raise MemocypherError(f"File does not exist: {resolved}")
+        raise MemocypherError("File does not exist: {path}", path=resolved)
     if not resolved.is_file():
-        raise MemocypherError(f"Not a regular file: {resolved}")
+        raise MemocypherError("Not a regular file: {path}", path=resolved)
     if not os.access(resolved, os.R_OK):
-        raise MemocypherError(f"File is not readable: {resolved}")
+        raise MemocypherError("File is not readable: {path}", path=resolved)
     return resolved
 
 
 def validate_source_dir(path: Path) -> Path:
     resolved = Path(path).expanduser().resolve()
     if not resolved.is_dir():
-        raise MemocypherError(f"Not a directory: {resolved}")
+        raise MemocypherError("Not a directory: {path}", path=resolved)
     if not os.access(resolved, os.R_OK):
-        raise MemocypherError(f"Directory is not readable: {resolved}")
+        raise MemocypherError("Directory is not readable: {path}", path=resolved)
     return resolved
 
 

@@ -17,7 +17,12 @@ from pathlib import Path
 import pytest
 
 from memocypher import agefile
-from memocypher.errors import IntegrityError, UnsupportedFormatError, WrongCredentialError
+from memocypher.errors import (
+    IntegrityError,
+    KeyFileError,
+    UnsupportedFormatError,
+    WrongCredentialError,
+)
 
 VECTORS = sorted((Path(__file__).parent / "vectors" / "age").iterdir())
 ERRORS = {
@@ -207,5 +212,5 @@ def test_keys_are_written_as_in_the_specification():
     ],
 )
 def test_a_damaged_key_is_refused(text):
-    with pytest.raises(ValueError):
+    with pytest.raises(KeyFileError):
         agefile.parse_secret_key(text)

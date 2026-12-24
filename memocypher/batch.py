@@ -26,6 +26,7 @@ from pathlib import Path
 from . import archive, containers, fsops
 from .crypto import Credential
 from .errors import CancelledError, CollisionError, MemocypherError, WrongCredentialError
+from .messages import Message
 
 
 class JobKind(enum.StrEnum):
@@ -64,7 +65,8 @@ class Skipped:
     def left_out(cls, folder: Path, entry: Path, reason: str) -> Skipped:
         """Something inside ``folder`` that its encryption or decryption missed."""
 
-        return cls(folder, f"left out {entry.relative_to(folder).as_posix()}: {reason}")
+        name = entry.relative_to(folder).as_posix()
+        return cls(folder, Message("left out {name}: {reason}", name=name, reason=reason))
 
 
 @dataclass
@@ -175,7 +177,7 @@ def plan_encrypt(
         try:
             src = fsops.validate_source_dir(src) if is_dir else fsops.validate_source_file(src)
         except MemocypherError as exc:
-            skipped.append(Skipped(src, str(exc)))
+            skipped.append(Skipped(src, exc.message))
             continue
 
         name = f"{src.name}.zip" if is_dir else _named_as(raw, src, out_dir).name
@@ -222,12 +224,12 @@ def _may_delete(raw: Path, src: Path, skipped: list[Skipped]) -> bool:
     """Whether ``delete_source`` applies to an input; what stays is reported."""
 
     if src.is_dir():
-        reason = "only files are removed, not folders"
+        reason = Message("only files are removed, not folders")
     elif _is_link(raw):
-        reason = "it was reached through a link"
+        reason = Message("it was reached through a link")
     else:
         return True
-    skipped.append(Skipped(src, f"source not deleted: {reason}"))
+    skipped.append(Skipped(src, Message("source not deleted: {reason}", reason=reason)))
     return False
 
 
@@ -262,7 +264,7 @@ def plan_decrypt(
         try:
             src = fsops.validate_source_file(src)
         except MemocypherError as exc:
-            skipped.append(Skipped(src, str(exc)))
+            skipped.append(Skipped(src, exc.message))
             continue
 
         name = fsops.decrypted_name(_named_as(raw, src, out_dir))
@@ -270,17 +272,19 @@ def plan_decrypt(
 
         if containers.looks_like_container(src):
             if credential is None:
-                skipped.append(Skipped(src, "no passphrase or key file supplied"))
+                skipped.append(Skipped(src, Message("no passphrase or key file supplied")))
                 continue
             try:
                 header = containers.read_header(src)
             except MemocypherError as exc:
-                skipped.append(Skipped(src, f"unreadable container: {exc}"))
+                reason = Message("unreadable container: {reason}", reason=exc.message)
+                skipped.append(Skipped(src, reason))
                 continue
             if header.cred != credential.cred_type:
-                skipped.append(
-                    Skipped(src, f"needs a {header.cred} credential, got {credential.cred_type}")
-                )
+                reason = Message("needs its key file, not a passphrase")
+                if header.is_passphrase:
+                    reason = Message("needs its passphrase, not a key file")
+                skipped.append(Skipped(src, reason))
                 continue
             final = _resolve(desired, collision, planned_outputs, skipped, src)
             if final is None:
@@ -299,9 +303,9 @@ def plan_decrypt(
             )
         else:
             if legacy_key is None:
-                reason = "not a container that MemoCypher can read"
+                reason = Message("not a container that MemoCypher can read")
                 if containers.is_legacy(src):
-                    reason = "legacy whole-file .enc container; pass a legacy .key"
+                    reason = Message("legacy whole-file .enc container; pass a legacy .key")
                 skipped.append(Skipped(src, reason))
                 continue
             final = _resolve(desired, collision, planned_outputs, skipped, src)
@@ -335,20 +339,20 @@ def _resolve(
         return path.exists() or path in planned_outputs
 
     if desired in planned_outputs and policy is not fsops.CollisionPolicy.RENAME:
-        skipped.append(
-            Skipped(src, f"another file already targets {desired.name}", collision=True)
-        )
+        reason = Message("another file already targets {name}", name=desired.name)
+        skipped.append(Skipped(src, reason, collision=True))
         return None
 
     try:
         resolved = fsops.resolve_collision(desired, policy, taken=taken)
     except MemocypherError as exc:
         collision = isinstance(exc, CollisionError)
-        reason = f"output already exists: {desired.name}" if collision else str(exc)
-        skipped.append(Skipped(src, reason, collision=collision))
+        exists = Message("output already exists: {name}", name=desired.name)
+        skipped.append(Skipped(src, exists if collision else exc.message, collision=collision))
         return None
     if resolved is None:
-        skipped.append(Skipped(src, f"skipped, output exists: {desired.name}", collision=True))
+        reason = Message("skipped, output exists: {name}", name=desired.name)
+        skipped.append(Skipped(src, reason, collision=True))
     return resolved
 
 
@@ -368,7 +372,7 @@ def run(
     stop = False
     for index, job in enumerate(jobs):
         if stop or (cancel_check and cancel_check()):
-            result = ItemResult(job, ItemStatus.CANCELLED, "cancelled")
+            result = ItemResult(job, ItemStatus.CANCELLED, Message("cancelled"))
             summary.results.append(result)
             summary.cancelled = True
             emit(ItemFinished(index, job, result))
@@ -424,25 +428,28 @@ def _run_one(
 
     try:
         if outputs.include(job.dst):
-            raise MemocypherError(f"another file of this run was written to {job.dst.name}")
+            raise MemocypherError(
+                "another file of this run was written to {name}", name=job.dst.name
+            )
         skipped = _execute(job, progress, cancel_check)
         outputs.add(job.dst)
     except CancelledError:
-        return ItemResult(job, ItemStatus.CANCELLED, "cancelled")
+        return ItemResult(job, ItemStatus.CANCELLED, Message("cancelled"))
     except MemocypherError as exc:
         wrong = isinstance(exc, WrongCredentialError)
-        return ItemResult(job, ItemStatus.FAILED, str(exc), wrong_credential=wrong)
+        return ItemResult(job, ItemStatus.FAILED, exc.message, wrong_credential=wrong)
     except OSError as exc:
-        return ItemResult(job, ItemStatus.FAILED, f"filesystem error: {exc}")
+        return ItemResult(job, ItemStatus.FAILED, Message("filesystem error: {error}", error=str(exc)))
     except Exception as exc:  # noqa: BLE001 - last-resort guard for the batch
-        return ItemResult(job, ItemStatus.FAILED, f"unexpected error: {exc!r}")
+        return ItemResult(job, ItemStatus.FAILED, Message("unexpected error: {error}", error=repr(exc)))
 
     elapsed = time.perf_counter() - started
     if job.delete_source:
         try:
             fsops.delete_file(job.src)
         except OSError as exc:
-            skipped.append(Skipped(job.src, f"source not deleted: {exc}"))
+            reason = Message("source not deleted: {reason}", reason=str(exc))
+            skipped.append(Skipped(job.src, reason))
     return ItemResult(job, ItemStatus.OK, elapsed=elapsed, skipped=skipped)
 
 
@@ -460,7 +467,7 @@ def _execute(job: Job, progress, cancel_check) -> list[Skipped]:
     elif job.kind is JobKind.DECRYPT_LEGACY:
         containers.decrypt_legacy_file(job.src, job.dst, job.legacy_key, overwrite=job.overwrite)
     else:  # pragma: no cover
-        raise MemocypherError(f"Unknown job kind: {job.kind}")
+        raise ValueError(f"Unknown job kind: {job.kind}")
     return []
 
 

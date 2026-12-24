@@ -112,7 +112,7 @@ def read_key_ref(path: Path) -> KeyRef:
     try:
         return _read(path)
     except KeyFileError as exc:
-        error = str(exc)
+        error = exc.message
     with contextlib.suppress(OSError, ValueError):
         if len(base64.urlsafe_b64decode(path.read_bytes().strip())) == _KEY_BYTES:
             return KeyRef(path, None, kind="legacy-fernet")
@@ -123,20 +123,18 @@ def _read(path: Path) -> KeyRef:
     try:
         text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError) as exc:
-        raise KeyFileError(f"Cannot read key file: {exc}") from exc
+        raise KeyFileError("Cannot read key file: {error}", error=str(exc)) from exc
     lines = [line.strip() for line in text.splitlines()]
     lines = [line for line in lines if line]
     if lines and lines[0].startswith(_V1_START):
         return _parse_v1(path, lines[1:])
 
     secrets = [line for line in lines if line.startswith(_SECRET_START)]
-    if len(secrets) != 1:
-        problem = "holds several keys; only one is expected" if secrets else "holds no key"
-        raise KeyFileError(f"The file {problem}.")
-    try:
-        credential = AgeKeyCredential(parse_secret_key(secrets[0]), source=path)
-    except ValueError as exc:
-        raise KeyFileError(str(exc)) from exc
+    if not secrets:
+        raise KeyFileError("The file holds no key.")
+    if len(secrets) > 1:
+        raise KeyFileError("The file holds several keys; only one is expected.")
+    credential = AgeKeyCredential(parse_secret_key(secrets[0]), source=path)
     notes = _fields(line[1:] for line in lines if line.startswith("#"))
     return KeyRef(
         path,
@@ -156,13 +154,16 @@ def _parse_v1(path: Path, lines: list[str]) -> KeyRef:
     except ValueError as exc:
         raise KeyFileError("The 'key:' value is not valid base64.") from exc
     if len(key_bytes) != _KEY_BYTES:
-        raise KeyFileError(f"Key must decode to {_KEY_BYTES} bytes, got {len(key_bytes)}.")
+        raise KeyFileError(
+            "Key must decode to {wanted} bytes, got {got}.", wanted=_KEY_BYTES, got=len(key_bytes)
+        )
     credential = KeyFileCredential(key_bytes, source=path)
     stated = fields.get("id", "").lower()
     if stated and stated != credential.key_id:
         raise KeyFileError(
-            f"Key file is inconsistent: states id {stated} "
-            f"but the key fingerprints to {credential.key_id}."
+            "Key file is inconsistent: states id {stated} but the key fingerprints to {actual}.",
+            stated=stated,
+            actual=credential.key_id,
         )
     return KeyRef(
         path,

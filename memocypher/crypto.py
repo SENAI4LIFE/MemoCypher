@@ -100,7 +100,7 @@ class ScryptParams:
     @classmethod
     def from_dict(cls, data: dict) -> ScryptParams:
         if data.get("algo") != "scrypt":
-            raise UnsupportedFormatError(f"Unknown KDF: {data.get('algo')!r}")
+            raise UnsupportedFormatError("Unknown KDF: {name!r}", name=data.get("algo"))
         try:
             return cls(n=int(data["n"]), r=int(data["r"]), p=int(data["p"]))
         except (KeyError, ValueError, TypeError) as exc:
@@ -285,9 +285,9 @@ class KeyFileCredential(Credential):
 
 
 def _wrong_key_file(header: ContainerHeader) -> WrongCredentialError:
-    key_id = format_key_id(header.key_id)
     return WrongCredentialError(
-        f"This key file does not match the container (container key id {key_id})."
+        "This key file does not match the container (container key id {key_id}).",
+        key_id=format_key_id(header.key_id),
     )
 
 
@@ -391,9 +391,11 @@ def parse_header(prefix: bytes) -> ContainerHeader:
     except _MALFORMED as exc:
         raise UnsupportedFormatError("Container header is incomplete or malformed.") from exc
     if header.version != FORMAT_VERSION:
-        raise UnsupportedFormatError(f"Unsupported container version {header.version}.")
+        raise UnsupportedFormatError(
+            "Unsupported container version {version}.", version=header.version
+        )
     if header.cred not in ("passphrase", "keyfile"):
-        raise UnsupportedFormatError(f"Unknown credential type {header.cred!r}.")
+        raise UnsupportedFormatError("Unknown credential type {name!r}.", name=header.cred)
     if len(header.key_id) != _KEY_ID_LEN or set(header.key_id) - set("0123456789abcdef"):
         raise UnsupportedFormatError("Container key id is malformed.")
     if header.kdf is not None:

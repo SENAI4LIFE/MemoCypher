@@ -35,7 +35,12 @@ from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
-from .errors import IntegrityError, UnsupportedFormatError, WrongCredentialError
+from .errors import (
+    IntegrityError,
+    KeyFileError,
+    UnsupportedFormatError,
+    WrongCredentialError,
+)
 from .stream import TAG_LEN, CancelFn, ProgressFn, SealingWriter, open_segments, read_exact
 
 MAGIC = b"age-encryption.org/v1\n"
@@ -145,8 +150,10 @@ class Passphrase:
             raise UnsupportedFormatError("The scrypt work factor in the header is malformed.")
         if len(work_factor) > 2 or int(work_factor) > _MAX_WORK_FACTOR:
             raise UnsupportedFormatError(
-                f"The file asks for a scrypt work factor of {work_factor[:9]}; "
-                f"the highest one accepted is {_MAX_WORK_FACTOR}."
+                "The file asks for a scrypt work factor of {wanted}; "
+                "the highest one accepted is {limit}.",
+                wanted=work_factor[:9],
+                limit=_MAX_WORK_FACTOR,
             )
         for spelling in self._spellings:
             key = self._stretch(spelling, salt, int(work_factor))
@@ -259,15 +266,15 @@ class HybridKey(SecretKey):
 
 
 def parse_secret_key(text: str) -> SecretKey:
-    """Read a key in the form ``AGE-SECRET-KEY-...``, or raise :class:`ValueError`."""
+    """Read a key in the form ``AGE-SECRET-KEY-...``, or raise :class:`KeyFileError`."""
 
     if not text.isascii() or text != text.upper():
-        raise ValueError("An age key is written in capital letters.")
+        raise KeyFileError("An age key is written in capital letters.")
     prefix, secret = _bech32_decode(text.lower())
     for kind in (X25519Key, HybridKey):
         if prefix == kind.secret_prefix:
             return kind(secret)
-    raise ValueError(f"Unknown type of age key: {prefix[:40].upper()}")
+    raise KeyFileError("Unknown type of age key: {name}", name=prefix[:40].upper())
 
 
 def read_header(src: BinaryIO) -> Header:
@@ -465,11 +472,11 @@ def _bech32_decode(text: str) -> tuple[str, bytes]:
     values = [_BECH32_LETTERS.find(letter) for letter in letters]
     data, checksum = values[:-6], values[-6:]
     if not prefix or -1 in values or checksum != _bech32_checksum(prefix, data):
-        raise ValueError("The key is not complete, or has a wrong character.")
+        raise KeyFileError("The key is not complete, or has a wrong character.")
     number = 0
     for value in data:
         number = number << 5 | value
     padding = 5 * len(data) % 8
     if padding > 4 or number & (1 << padding) - 1:
-        raise ValueError("The key is not complete, or has a wrong character.")
+        raise KeyFileError("The key is not complete, or has a wrong character.")
     return prefix, (number >> padding).to_bytes(5 * len(data) // 8, "big")

@@ -7,9 +7,19 @@ instead of leaking tracebacks.
 
 from __future__ import annotations
 
+from .messages import Message
+
 
 class MemocypherError(Exception):
-    """Base class for all errors raised by MemoCypher."""
+    """Base class for all errors raised by MemoCypher.
+
+    Attributes:
+        message: the text, made from a template and the values for its braces.
+    """
+
+    def __init__(self, template: str, **values: object):
+        self.message = Message(template, **values)
+        super().__init__(self.message)
 
 
 class UnsupportedFormatError(MemocypherError):
@@ -37,7 +47,7 @@ class CollisionError(MemocypherError):
 
     def __init__(self, path):
         self.path = path
-        super().__init__(f"Output already exists: {path}")
+        super().__init__("Output already exists: {path}", path=path)
 
 
 class KeyFileError(MemocypherError):
