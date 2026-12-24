@@ -66,7 +66,7 @@ def test_roundtrip_keyfile(size, keyfile_credential):
 def test_data_written_in_pieces_gives_the_same_segments(size, piece, keyfile_credential):
     data = os.urandom(size)
     out = io.BytesIO()
-    with crypto.SealingWriter(out, keyfile_credential, segment_size=SEGMENT) as container:
+    with crypto.sealing_writer(out, keyfile_credential, segment_size=SEGMENT) as container:
         for start in range(0, size, piece):
             chunk = bytearray(data[start : start + piece])
             assert container.write(chunk) == len(chunk)
@@ -79,7 +79,7 @@ def test_a_container_that_was_not_completed_does_not_open(keyfile_credential):
     out = io.BytesIO()
     with (
         pytest.raises(OSError, match="gone"),
-        crypto.SealingWriter(out, keyfile_credential, segment_size=SEGMENT) as container,
+        crypto.sealing_writer(out, keyfile_credential, segment_size=SEGMENT) as container,
     ):
         container.write(os.urandom(3 * SEGMENT))
         raise OSError("the source is gone")

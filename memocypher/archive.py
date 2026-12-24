@@ -15,15 +15,12 @@ from __future__ import annotations
 import os
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
 
 from . import fsops
-from .errors import CancelledError
-
-CancelFn = Callable[[], bool]
-ProgressFn = Callable[[int], None]
+from .stream import CancelFn, ProgressFn, check_cancel
 
 _CHUNK_SIZE = 1024 * 1024
 _FIRST_DATE = (1980, 1, 1, 0, 0, 0)
@@ -95,8 +92,7 @@ def _chunks(source: BinaryIO, cancel: CancelFn | None) -> Iterator[bytes]:
     """Read a file piece by piece, and stop as soon as ``cancel`` says so."""
 
     while True:
-        if cancel is not None and cancel():
-            raise CancelledError("Operation cancelled.")
+        check_cancel(cancel)
         chunk = source.read(_CHUNK_SIZE)
         if not chunk:
             return

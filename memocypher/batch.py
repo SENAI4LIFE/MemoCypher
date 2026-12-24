@@ -475,7 +475,7 @@ def _execute_archive(job: Job, options: dict) -> list[Skipped]:
     tree = archive.list_folder(job.src)
     with (
         fsops.atomic_writer(job.dst, overwrite=options["overwrite"]) as out,
-        crypto.SealingWriter(out, job.credential) as container,
+        crypto.sealing_writer(out, job.credential) as container,
     ):
         archive.write_zip(
             job.src, tree, container, cancel=options["cancel"], progress=options["progress"]

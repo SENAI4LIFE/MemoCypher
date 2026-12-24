@@ -17,7 +17,7 @@ import pytest
 tk = pytest.importorskip("tkinter")
 ttk = pytest.importorskip("tkinter.ttk")
 
-from memocypher import crypto, keys  # noqa: E402
+from memocypher import crypto, keys, stream  # noqa: E402
 from memocypher.gui import dialogs, icons  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
@@ -215,13 +215,13 @@ def held_run(app, tmp_path, monkeypatch):
     """A run that stands still in the middle of a file until the event is set."""
 
     go_on = threading.Event()
-    write = crypto.SealingWriter.write
+    write = stream.SealingWriter.write
 
     def wait_and_write(self, data):
         go_on.wait(20)
         return write(self, data)
 
-    monkeypatch.setattr(crypto.SealingWriter, "write", wait_and_write)
+    monkeypatch.setattr(stream.SealingWriter, "write", wait_and_write)
     (tmp_path / "one.txt").write_text("held back")
     ref = keys.generate_keyfile(tmp_path / "k")
     app.workspace_dir = tmp_path
