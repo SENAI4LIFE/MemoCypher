@@ -6,7 +6,7 @@
     memocypher keyinfo  FILE
     memocypher identify PATHS...
     memocypher scan     [DIR] [--json]
-    memocypher gui
+    memocypher gui      [PATHS...]
 
 Passphrases are read interactively with :func:`getpass` and never taken from
 the argument list. ``--passphrase-file`` exists for automation and is
@@ -151,7 +151,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("dir", type=Path, nargs="?", default=Path.cwd())
     p_scan.add_argument("--json", action="store_true")
 
-    sub.add_parser("gui", help="launch the graphical interface")
+    p_gui = sub.add_parser("gui", help="launch the graphical interface")
+    p_gui.add_argument("paths", type=Path, nargs="*", help="a folder, or files to select in it")
     return parser
 
 
@@ -516,18 +517,18 @@ def _cmd_scan(args) -> int:
     return EXIT_OK
 
 
-def _cmd_gui(_args) -> int:
+def _cmd_gui(args) -> int:
     from .gui.app import launch
 
-    return launch()
+    return launch(getattr(args, "paths", ()))
 
 
 def gui_main() -> int:
-    """Entry point for the windowed launcher (no console on Windows)."""
+    """Entry point for the windowed launcher (no console on Windows). Its arguments are paths."""
 
     from .gui.app import launch
 
-    return launch()
+    return launch([Path(arg) for arg in sys.argv[1:]])
 
 
 _HANDLERS = {

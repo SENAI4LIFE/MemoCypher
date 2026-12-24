@@ -93,6 +93,10 @@ window. On Linux it needs an X11 display (Wayland desktops provide one through
 XWayland); without a display the command prints an error and exits with status
 1. *Reveal in file manager* uses `xdg-open` on Linux.
 
+The window can start with a folder or with files: `memocypher gui ./documents`,
+`memocypher-gui report.pdf.age`. The folder becomes the workspace. Files are
+selected in the list, and encrypted ones are decrypted at once.
+
 The window is in English or in Brazilian Portuguese. It starts in the language
 of the system. **View > Language** changes it at once and keeps the choice in
 `~/.memocypher/settings.json`. The command line is in English.

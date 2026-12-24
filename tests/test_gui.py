@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -21,7 +22,7 @@ ttk = pytest.importorskip("tkinter.ttk")
 
 from cryptography.fernet import Fernet  # noqa: E402
 
-from memocypher import agefile, batch, containers, crypto, keys, stream  # noqa: E402
+from memocypher import agefile, batch, cli, containers, crypto, keys, stream  # noqa: E402
 from memocypher.gui import dialogs, icons, language  # noqa: E402
 from memocypher.gui import theme as theme_mod  # noqa: E402
 
@@ -508,6 +509,50 @@ def test_gui_shows_which_files_have_their_key_at_hand(app, tmp_path, monkeypatch
         app.tree.selection_set(rows[name])
         app.copy_key_id()
     assert copied == [ref.key_id] * 2
+
+
+@pytest.mark.parametrize("start", [lambda: cli.main(["gui", *sys.argv[1:]]), cli.gui_main])
+def test_the_window_opens_the_path_on_the_command_line(app, tmp_path, monkeypatch, start):
+    def mainloop(window):
+        assert _pump(window, lambda: window.ws_var.get() == str(tmp_path.resolve()))
+        window.destroy()
+
+    app.destroy()
+    monkeypatch.setattr(type(app), "mainloop", mainloop)
+    monkeypatch.setattr(sys, "argv", ["memocypher-gui", str(tmp_path)])
+    assert start() == 0
+
+
+def test_gui_selects_the_files_it_is_opened_with(app, tmp_path):
+    here, there = tmp_path / "here", tmp_path / "there"
+    for folder in (here / "inside", there):
+        folder.mkdir(parents=True)
+    paths = [here / "one.txt", here / "two.txt", there / "three.txt"]
+    for path in paths:
+        path.write_text(path.name)
+
+    app.open_paths([*paths, here / "inside", tmp_path / "gone.txt"])
+    assert app.ws_var.get() == str(here.resolve())
+    assert sorted(path.name for path in app._selected_paths()) == [
+        "inside", "one.txt", "three.txt", "two.txt"
+    ]
+    assert [path.name for path in app.staged] == ["three.txt"]
+    assert "gone.txt" in app.toast._label.cget("text")
+    assert app.runner is None
+
+
+def test_gui_decrypts_the_encrypted_file_it_is_opened_with(
+    app, tmp_path, monkeypatch, passphrase_credential
+):
+    note = tmp_path / "note.txt"
+    note.write_text("opened with two clicks")
+    containers.encrypt_file(note, tmp_path / "note.txt.age", passphrase_credential)
+    note.unlink()
+    monkeypatch.setattr(dialogs, "ask_passphrase", lambda *a, **k: "correct horse battery staple")
+
+    app.open_paths([tmp_path / "note.txt.age"])
+    assert _pump(app, lambda: app.runner is None)
+    assert note.read_text() == "opened with two clicks"
 
 
 def test_gui_search_and_filter(app, tmp_path):

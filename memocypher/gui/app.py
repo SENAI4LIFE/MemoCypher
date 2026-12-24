@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import queue
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
+from collections.abc import Sequence
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -41,9 +43,11 @@ _AROUND_THE_WINDOW = 110
 """Height of the title bar, the menu and a taskbar together."""
 
 
-def launch() -> int:
+def launch(paths: Sequence[Path] = ()) -> int:
+    """Open the window. ``paths`` is what it opens first: a folder or files."""
+
     try:
-        app = MemocypherApp()
+        app = MemocypherApp(paths)
     except tk.TclError as exc:  # pragma: no cover - headless environments
         print(f"memocypher: cannot start the GUI ({exc}).", file=sys.stderr)
         print("Use the command line instead: memocypher --help", file=sys.stderr)
@@ -56,7 +60,7 @@ _BaseRoot = dnd.base_tk_class()
 
 
 class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
-    def __init__(self) -> None:
+    def __init__(self, paths: Sequence[Path] = ()) -> None:
         super().__init__()
         self.title("MemoCypher")
         width, height = self.winfo_screenwidth(), self.winfo_screenheight() - _AROUND_THE_WINDOW
@@ -99,7 +103,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         self._build()
         self._bind_keys()
 
-        self.after(120, self.refresh)
+        self.after(120, self.open_paths, paths)
         self.after(_POLL_MS, self._poll_events)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         if self._windowingsystem == "aqua":
@@ -389,6 +393,38 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             self.refresh()
         else:
             self.toast.show(tr("That path is not a folder."), "error")
+
+    def open_paths(self, paths: Sequence[Path]) -> None:
+        """Make a folder the workspace, or select files in the folder of the first one.
+
+        Files that the list does not show there are added to it. Encrypted files
+        are decrypted at once, as with a double click on them in the list.
+        """
+
+        missing = [path for path in paths if not os.path.exists(path)]
+        found = [path.parent.resolve() / path.name for path in paths if path not in missing]
+        if len(found) == 1 and found[0].is_dir():
+            self.workspace_dir = found.pop()
+        elif found:
+            self.workspace_dir = found[0].parent
+        self.refresh()
+        if missing:
+            self.toast.show(tr("File does not exist: {path}", path=missing[0]), "error")
+        listed = {
+            meta.path: iid for iid, meta in self._row_meta.items() if isinstance(meta, FileEntry)
+        }
+        self.staged += [path for path in found if path not in listed]
+        self._populate()
+        rows = [listed.get(path, f"staged::{path}") for path in found]
+        rows = [row for row in rows if self.tree.exists(row)]
+        if not rows:
+            return
+        self.tree.selection_set(rows)
+        self.tree.see(rows[0])
+        self.tree.focus(rows[0])
+        self.tree.focus_set()
+        if all(map(is_container_name, found)):
+            self.decrypt_selection()
 
     def refresh(self) -> None:
         try:
@@ -954,7 +990,6 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         target = paths[0].parent
         try:
             if sys.platform.startswith("win"):
-                import os
                 os.startfile(target)  # noqa: S606
             elif sys.platform == "darwin":
                 import subprocess
