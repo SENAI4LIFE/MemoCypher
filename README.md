@@ -52,8 +52,8 @@ uses the key file that fits if it has found it.
 
 There is no release of it yet. Every run of the
 [CI workflow](https://github.com/SENAI4LIFE/MemoCypher/actions/workflows/ci.yml)
-keeps the one it built, as the artifact `memocypher-windows`, for 90 days and for
-users who are signed in to GitHub. It can also be [built](#development).
+keeps the one it built among its artifacts, for 90 days and for users who are
+signed in to GitHub. It can also be [built](#development).
 
 - The installer carries no signature, so Windows warns of an unknown publisher.
 - The command line is `memocypher.exe` in the folder of the program, by default
