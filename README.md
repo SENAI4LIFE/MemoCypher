@@ -344,6 +344,12 @@ What it deliberately does not claim:
 - **No proof of the sender.** Whoever has the public key of a key file can
   encrypt a file for it. That a file opens says nothing about who made it.
 - **Not transport security.** It protects files at rest, not data in transit.
+- **No protection of a weak passphrase.** Whoever has the encrypted file can try
+  passphrases on it without end. The stretching makes each attempt slow, which
+  does not save a short or well-known one. Several random words do.
+- **No protection on a computer that is not yours alone.** A program that runs
+  under your account can read the files before they are encrypted, the key files,
+  and the passphrase while it is typed.
 - **No protection from an altered page.** Whoever can change the browser page can
   make it give away what is typed into it. Get it from a source you trust, not
   from the message that brings the encrypted file. The same source always gives
@@ -355,6 +361,8 @@ Key management:
   unrecoverable. There is no backdoor.
 - Back up every key file to separate, secure storage the moment you create it.
 - A key file is plaintext key material. Keep it away from the data it protects.
+
+[SECURITY.md](SECURITY.md) says how to report a vulnerability.
 
 ## Development
 
@@ -400,6 +408,8 @@ python -m pytest windows
 
 The last command tests it by installing, using and removing the program, so it
 also removes a version that was installed before.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) holds the rules for changes.
 
 ## License
 
