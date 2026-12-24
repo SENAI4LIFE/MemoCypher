@@ -121,7 +121,9 @@ line of a file (weaker, because the passphrase touches disk).
 
 Collision handling is explicit. By default an existing output is an error; pass
 `--on-collision rename|overwrite|skip` to change that. `--delete-source`
-removes each input only after its output has been written and flushed.
+removes each input only after its output has been written and flushed. It
+applies to files: a folder packed into one archive, and a file reached through
+a link, are kept and reported as skipped.
 
 Exit codes: `0` success, `1` one or more items failed or were skipped, `2`
 usage error.

@@ -536,7 +536,8 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         if folders and not messagebox.askyesno(
             "Encrypt folders",
             f"{len(folders)} folder(s) will each be packed into a single "
-            "'.zip.mcz' archive, then the zip is deleted.\n\nContinue?",
+            "'.zip.mcz' archive, then the zip is deleted. The original folders "
+            "are kept.\n\nContinue?",
             parent=self,
         ):
             return

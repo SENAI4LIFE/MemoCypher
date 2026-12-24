@@ -4,6 +4,8 @@ import errno
 import os
 import zipfile
 
+from cryptography.fernet import Fernet
+
 from memocypher import batch, crypto, fsops
 from memocypher.batch import ItemFinished, ItemStatus, JobKind
 
@@ -60,6 +62,40 @@ def test_source_is_kept_when_the_output_did_not_reach_the_disk(
     summary = batch.run(jobs)
     assert summary.failed_count == 1
     assert list(tmp_path.iterdir()) == [src]
+
+
+def test_source_that_cannot_be_deleted_is_reported(tmp_path, keyfile_credential, monkeypatch):
+    def fail(path):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr(fsops, "delete_file", fail)
+    src = _sources(tmp_path, 1)[0]
+    jobs, _ = batch.plan_encrypt([src], keyfile_credential, delete_source=True)
+    summary = batch.run(jobs)
+    assert summary.ok_count == 1
+    assert [s.path for s in summary.skipped] == [src]
+    assert "source not deleted" in summary.skipped[0].reason
+
+
+def test_the_target_of_a_link_is_not_deleted(tmp_path, keyfile_credential, symlink):
+    src = _sources(tmp_path, 1)[0]
+    enc = tmp_path / "f0.dat.mcz"
+    crypto.encrypt_file(src, enc, keyfile_credential)
+    key = Fernet.generate_key()
+    old = tmp_path / "old.enc"
+    old.write_bytes(Fernet(key).encrypt(b"payload"))
+    for name, target in (("plain", src), ("sealed.mcz", enc), ("legacy.enc", old)):
+        symlink(tmp_path / name, target)
+    options = {"out_dir": tmp_path / "out", "delete_source": True}
+    jobs, kept = batch.plan_encrypt([tmp_path / "plain"], keyfile_credential, **options)
+    more_jobs, more_kept = batch.plan_decrypt(
+        [tmp_path / "sealed.mcz", tmp_path / "legacy.enc"], keyfile_credential, legacy_key=key,
+        **options,
+    )
+    assert batch.run(jobs + more_jobs).ok_count == 3
+    kept += more_kept
+    assert [s.path for s in kept] == [src, enc, old]
+    assert all("through a link" in s.reason and s.path.exists() for s in kept)
 
 
 def test_one_failure_does_not_abort_batch(tmp_path, keyfile_credential):
@@ -213,21 +249,21 @@ def test_archive_job_reports_what_it_left_out(tmp_path, keyfile_credential, syml
     assert [s.reason for s in summary.skipped] == ["left out photos: link to a folder"]
 
 
-def test_archive_job_ignores_delete_source(tmp_path, keyfile_credential):
+def test_archive_job_keeps_the_folder_and_says_so(tmp_path, keyfile_credential):
     folder = tmp_path / "keepme"
     folder.mkdir()
     (folder / "f.txt").write_text("stay")
-    jobs, _ = batch.plan_encrypt(
+    jobs, skipped = batch.plan_encrypt(
         [folder], keyfile_credential, out_dir=tmp_path / "out", delete_source=True
     )
     assert jobs[0].delete_source is False
+    assert [s.path for s in skipped] == [folder]
+    assert "source not deleted" in skipped[0].reason
     batch.run(jobs)
     assert folder.is_dir() and (folder / "f.txt").exists()
 
 
 def test_legacy_job_planned_when_legacy_key_supplied(tmp_path):
-    from cryptography.fernet import Fernet
-
     key = Fernet.generate_key()
     blob = Fernet(key).encrypt(b"payload")
     enc = tmp_path / "old.enc"

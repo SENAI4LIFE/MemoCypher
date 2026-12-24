@@ -89,7 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--delete-source",
             action="store_true",
-            help="delete each input after it is processed successfully",
+            help="delete each input file after it is processed successfully "
+            "(folders and the targets of links are kept)",
         )
         p.add_argument("-q", "--quiet", action="store_true", help="only print problems")
         p.add_argument("--json", action="store_true", help="print a JSON summary")

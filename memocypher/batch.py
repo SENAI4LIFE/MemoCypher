@@ -159,7 +159,9 @@ def plan_encrypt(
     ``name.zip.mcz`` archive job (the CLI's ``-r`` flag expands the directory
     to individual files before it gets here). ``subdirs`` places a source in a
     folder below ``out_dir``, where a link to a file keeps its own name; without
-    ``out_dir`` every output goes beside its source.
+    ``out_dir`` every output goes beside its source. ``delete_source`` applies
+    to files; a directory and the target of a link are kept and listed as
+    skipped.
     """
 
     jobs: list[Job] = []
@@ -190,7 +192,7 @@ def plan_encrypt(
                 src=src,
                 dst=final,
                 credential=credential,
-                delete_source=delete_source and not is_dir,
+                delete_source=delete_source and _may_delete(raw, src, skipped),
                 total_bytes=_tree_size(src) if is_dir else src.stat().st_size,
             )
         )
@@ -213,6 +215,19 @@ def _named_as(raw: Path, src: Path, out_dir: Path | None) -> Path:
     """The path whose name the output takes."""
 
     return raw if out_dir and _is_link(raw) else src
+
+
+def _may_delete(raw: Path, src: Path, skipped: list[Skipped]) -> bool:
+    """Whether ``delete_source`` applies to an input; what stays is reported."""
+
+    if src.is_dir():
+        reason = "only files are removed, not folders"
+    elif _is_link(raw):
+        reason = "it was reached through a link"
+    else:
+        return True
+    skipped.append(Skipped(src, f"source not deleted: {reason}"))
+    return False
 
 
 def _tree_size(folder: Path, *, cap: int = 200_000) -> int:
@@ -276,7 +291,7 @@ def plan_decrypt(
                     src=src,
                     dst=final,
                     credential=credential,
-                    delete_source=delete_source,
+                    delete_source=delete_source and _may_delete(raw, src, skipped),
                     total_bytes=src.stat().st_size,
                 )
             )
@@ -296,7 +311,7 @@ def plan_decrypt(
                     src=src,
                     dst=final,
                     legacy_key=legacy_key,
-                    delete_source=delete_source,
+                    delete_source=delete_source and _may_delete(raw, src, skipped),
                     total_bytes=src.stat().st_size,
                 )
             )
@@ -389,9 +404,7 @@ def _run_one(job: Job, index: int, emit: EventFn, cancel_check) -> ItemResult:
         try:
             fsops.delete_file(job.src)
         except OSError as exc:
-            return ItemResult(
-                job, ItemStatus.OK, f"done, but could not delete source: {exc}", elapsed, skipped
-            )
+            skipped.append(Skipped(job.src, f"source not deleted: {exc}"))
     return ItemResult(job, ItemStatus.OK, elapsed=elapsed, skipped=skipped)
 
 
