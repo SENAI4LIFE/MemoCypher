@@ -158,9 +158,11 @@ stop the rest, and every outcome is reported. A long run can be cancelled;
 work already completed is kept.
 
 **Identifying keys.** A key-file container records the key id in its header.
-`memocypher identify` and the GUI's Identify action match containers to the
-`.mckey` files in the workspace and your home directory, so you do not have to
-guess which key opens which file.
+`memocypher identify` and the GUI's Identify action match containers to
+`.mckey` files, so you do not have to guess which key opens which file. They
+search the current directory (in the GUI, the workspace) with its subfolders,
+and the files directly in your home directory and in `~/.memocypher/keys`. On
+the command line, `--keys DIR` adds more folders.
 
 **Legacy `.enc` files.** Whole-file Fernet containers from the predecessor
 tool are read with `memocypher decrypt secret.txt.enc --legacy-key

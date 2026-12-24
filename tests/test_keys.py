@@ -74,6 +74,16 @@ def test_keystore_indexes_and_matches(tmp_path, keyfile_credential):
     assert matched[0].path == a.path
 
 
+def test_keystore_reaches_every_root_when_one_is_large(tmp_path):
+    large = tmp_path / "large"
+    large.mkdir()
+    for i in range(5):
+        (large / f"{i}.txt").write_text("x")
+    ref = keys.generate_keyfile(tmp_path / "home" / "k")
+    store = keys.KeyStore([large, tmp_path / "home"])
+    assert [r.path for r in store.scan(max_files=3)] == [ref.path]
+
+
 def test_keystore_reports_bad_keyfile_without_crashing(tmp_path):
     (tmp_path / "broken.mckey").write_text("not a real key file")
     store = keys.KeyStore([tmp_path])

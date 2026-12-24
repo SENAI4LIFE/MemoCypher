@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -244,6 +245,21 @@ def test_identify_points_at_matching_key(tmp_path, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert "keyfile" in out
     assert "k.mckey" in out
+
+
+@pytest.mark.parametrize("folder", [".", ".memocypher/keys"])
+def test_identify_searches_the_home_folder(tmp_path, capsys, monkeypatch, folder):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    ref = keys.generate_keyfile(tmp_path / "home" / folder / "k")
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    (work / "doc.txt").write_text("content")
+    cli.main(["encrypt", "doc.txt", "--keyfile", str(ref.path)])
+    capsys.readouterr()
+
+    assert cli.main(["identify", "doc.txt.mcz"]) == 0
+    assert str(ref.path) in capsys.readouterr().out
 
 
 def test_scan_json(tmp_path, capsys, monkeypatch):

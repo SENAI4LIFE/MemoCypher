@@ -173,6 +173,20 @@ def load_legacy_fernet_key(path: Path) -> bytes:
     return Path(path).read_bytes().strip()
 
 
+def default_key_roots() -> list[Path]:
+    """Folders searched for key files whatever folder the user works in.
+
+    Only the files directly in them count: walking a whole home folder would
+    take too long.
+    """
+
+    try:
+        home = Path.home()
+    except RuntimeError:
+        return []
+    return [home, home / ".memocypher" / "keys"]
+
+
 _PRUNE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".tox"}
 
 
@@ -181,7 +195,7 @@ class KeyStore:
 
     Each root remembers whether it should be walked recursively. Recursion
     prunes well-known heavy directories and stops after ``max_files`` entries
-    so pointing it at a large tree cannot wedge the app.
+    of a root, so pointing it at a large tree cannot wedge the app.
     """
 
     def __init__(self, roots: Iterable[Path] = (), *, recursive: bool = True):
@@ -198,10 +212,10 @@ class KeyStore:
     def scan(self, *, recursive: bool | None = None, max_files: int = 50_000) -> list[KeyRef]:
         seen: set[Path] = set()
         refs: list[KeyRef] = []
-        budget = max_files
         for root, root_recursive in self._roots:
             if not os.path.isdir(root):
                 continue
+            budget = max_files
             walk = root_recursive if recursive is None else recursive
             for candidate in self._iter(root, walk):
                 budget -= 1

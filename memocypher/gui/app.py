@@ -21,7 +21,13 @@ from ..batch import (
 from ..crypto import Credential, KeyFileCredential, PassphraseCredential, format_key_id
 from ..errors import KeyFileError, MemocypherError
 from ..fsops import CollisionPolicy, is_container_name
-from ..keys import KeyStore, load_key_bytes, load_legacy_fernet_key, read_key_ref
+from ..keys import (
+    KeyStore,
+    default_key_roots,
+    load_key_bytes,
+    load_legacy_fernet_key,
+    read_key_ref,
+)
 from ..scanner import FileEntry, Workspace
 from . import dialogs, dnd, icons
 from .theme import LG, MD, SM, XS, make_theme
@@ -322,17 +328,10 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
         else:
             self.toast.show("That path is not a folder.", "error")
 
-    def _key_search_roots(self) -> list[Path]:
-        roots = [Path.home()]
-        conventional = Path.home() / ".memocypher" / "keys"
-        if conventional.is_dir():
-            roots.append(conventional)
-        return roots
-
     def refresh(self) -> None:
         try:
             self.workspace = scanner.scan(
-                self.workspace_dir, key_search_roots=self._key_search_roots()
+                self.workspace_dir, key_search_roots=default_key_roots()
             )
         except MemocypherError as exc:
             self.toast.show(str(exc), "error")
@@ -748,7 +747,7 @@ class MemocypherApp(_BaseRoot):  # type: ignore[misc,valid-type]
             return
         store = KeyStore()
         store.add_root(self.workspace_dir, recursive=True)
-        for extra in self._key_search_roots():
+        for extra in default_key_roots():
             store.add_root(extra, recursive=False)
         store.scan()
         lines = []

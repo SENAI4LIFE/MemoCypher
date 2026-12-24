@@ -34,7 +34,13 @@ from .batch import (
 )
 from .crypto import Credential, KeyFileCredential, PassphraseCredential, format_key_id
 from .errors import KeyFileError, MemocypherError
-from .keys import KeyStore, generate_keyfile, load_key_bytes, read_key_ref
+from .keys import (
+    KeyStore,
+    default_key_roots,
+    generate_keyfile,
+    load_key_bytes,
+    read_key_ref,
+)
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -409,6 +415,8 @@ def _cmd_keyinfo(args) -> int:
 
 def _cmd_identify(args) -> int:
     store = KeyStore([Path.cwd(), *args.keys])
+    for root in default_key_roots():
+        store.add_root(root, recursive=False)
     store.scan()
     report = []
     for raw in args.paths:
