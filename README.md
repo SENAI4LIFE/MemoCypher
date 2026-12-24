@@ -24,6 +24,13 @@ version 1.0.0 still work.
 Whoever receives such a file can also open it [in a browser](#in-a-browser),
 with nothing to install.
 
+<p align="center">
+  <img src="docs/encrypt.gif" alt="The window of MemoCypher. contract.pdf is selected, a passphrase is typed twice, and contract.pdf.age appears in the list.">
+</p>
+
+Here a file is encrypted with a passphrase. This and the other pictures show the
+program on Linux, with invented files.
+
 ## Requirements
 
 The [installer for Windows](#windows-without-python) needs Windows 10 or newer in
@@ -139,6 +146,29 @@ Keyboard: `Ctrl+O` open workspace, `Ctrl+I` add files, `F5` refresh,
 `Ctrl+F` search, `Ctrl+E` encrypt, `Ctrl+D` decrypt, `Ctrl+G` generate key,
 `Delete` remove an added item from the list, `Enter` acts on the selection.
 
+A double click on a file in the list encrypts it, or decrypts it if it is
+encrypted:
+
+<p align="center">
+  <img src="docs/decrypt.gif" alt="A double click on contract.pdf.age asks for the passphrase. Once it is typed, contract.pdf appears in the list.">
+</p>
+
+A key file takes the place of a passphrase. Here a new one encrypts a folder,
+which becomes a single file, and opens it again:
+
+<p align="center">
+  <img src="docs/key-file.gif" alt="The key file family.mckey is generated. The folder Contracts becomes Contracts.zip.age, and that is decrypted to Contracts.zip.">
+</p>
+
+One of the three files in the next run was modified after it had been encrypted,
+so it is reported and not decrypted. The window is shown in its light theme and
+in Portuguese:
+
+<p align="center">
+  <img src="docs/window-light.png" width="49%" alt="The window in its light theme. Two files are decrypted, and the third is reported as modified.">
+  <img src="docs/window-portuguese.png" width="49%" alt="The same in Portuguese and in the dark theme.">
+</p>
+
 ### Command line
 
 ```
@@ -151,6 +181,10 @@ memocypher identify ./vault/*.age
 memocypher keyinfo ./family.mckey
 memocypher scan ./vault --json
 ```
+
+<p align="center">
+  <img src="docs/command-line.gif" alt="A terminal. keygen makes a key file, encrypt uses it on a file and a folder, identify finds it again, and decrypt restores the file in another folder.">
+</p>
 
 A passphrase is the default when `--keyfile` is omitted; it is requested
 interactively. For automation, `--passphrase-file FILE` reads it from the first
@@ -185,6 +219,10 @@ passphrase or the key file, opens the file on the device and offers the content
 for saving. The page forbids itself every connection, so neither the file nor
 the passphrase is sent anywhere. It only opens files, and does not read `.mcz`
 containers.
+
+<p align="center">
+  <img src="docs/browser.gif" width="320" alt="The page at the size of a phone. contract.pdf.age is chosen, its passphrase is typed, and contract.pdf is offered for saving.">
+</p>
 
 - A viewer that runs no scripts, such as the preview of an attachment on some
   phones, shows only a note. The page then has to come from a web server.
@@ -269,6 +307,7 @@ web/            The page for browsers. build.js puts the sources and the library
                 age-encryption, from the author of age, into one HTML file.
 windows/        The installer for Windows. PyInstaller puts the program, Python and
                 the libraries into a folder, Inno Setup packs it.
+docs/           The pictures of this file.
 ```
 
 ### File formats
