@@ -56,10 +56,12 @@ does not show by itself. Report a vulnerability in private, as
 
 - A commit has one purpose and passes all checks: `python -m pytest`,
   `ruff check .` and, for a change in `web/`, `npm test` in that folder. CI
-  repeats them on Windows, macOS and Linux.
-- A change is merged once its pull request is green on all three systems. On
-  `main` CI leaves macOS out: GitHub often has no machine for it, and marks the
-  commit as failed although no test has run.
+  repeats them on Windows and Linux.
+- A change is merged once its pull request is green. macOS is left out there:
+  GitHub often has no free machine for it, and then marks the commit as failed
+  although no test has run. Before a release, and for a change that concerns
+  macOS, start CI by hand on the branch (Actions, CI, "Run workflow"), and merge
+  once that run is green too.
 - A correction brings a test that fails without it.
 - The subject of a commit is an English sentence in the imperative, such as "Show
   the headings of the lists in full", of about 60 characters. The body says why,

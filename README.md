@@ -413,7 +413,7 @@ ruff check .
 
 The same commands apply on every platform; on Linux run them inside the
 virtual environment from [Installation](#installation). CI runs the suite on
-Ubuntu and Windows, and for a pull request also on macOS, with Python 3.11 and
+Ubuntu and Windows, and on demand also on macOS, with Python 3.11 and
 3.15, the oldest and the newest supported version. The GUI tests build a real
 window and skip themselves when no display is available, so the rest of the suite
 runs headless.
