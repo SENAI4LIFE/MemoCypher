@@ -68,3 +68,20 @@ does not show by itself. Report a vulnerability in private, as
   in lines of up to 72 characters.
 - Look at a change of the window in both languages and in its smallest size. CI
   keeps a picture from Windows among its artifacts.
+
+## Releases
+
+- The version stands in `memocypher/__init__.py`. The package, the installer and
+  its file name take it from there.
+- A release starts in GitHub's form, under **Releases**, **Draft a new release**:
+  a new tag such as `v1.1.0`, the notes, and the label **Pre-release**.
+- As soon as it is published, `release.yml` repeats CI on the tag, puts the page
+  on GitHub Pages, adds the installer and the page that CI has just tested to the
+  release, and marks it as the latest. It stops at the first failure, and the
+  release stays a pre-release.
+- The target of the tag is the branch, before that is merged. A failure then
+  leaves no mark on `main`, and the README of `main` never points to a version
+  that does not exist.
+- The repository needs two settings for this: GitHub Actions as the source of
+  Pages, and `v*` among the tags that may deploy to the environment
+  `github-pages`.

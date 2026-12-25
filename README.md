@@ -51,18 +51,22 @@ its 64-bit edition and brings everything else. Any other installation needs:
 
 ### Windows, without Python
 
-The installer brings the program with Python and the libraries. It speaks
-English and Brazilian Portuguese, installs for the current user, which takes no
+Download the installer from the
+[latest release](https://github.com/SENAI4LIFE/MemoCypher/releases/latest), where
+its name ends in `-setup.exe`, and start it.
+
+It brings the program with Python and the libraries. It speaks English and
+Brazilian Portuguese, installs for the current user, which takes no
 administrator, and adds MemoCypher to the Start menu. From then on a double click
 on an `.age` or `.mcz` file decrypts it: the window asks for the passphrase, or
 uses the key file that fits if it has found it.
 
-There is no release of it yet. Every run of the
-[CI workflow](https://github.com/SENAI4LIFE/MemoCypher/actions/workflows/ci.yml)
-keeps the one it built among its artifacts, for 90 days and for users who are
-signed in to GitHub. It can also be [built](#development).
-
 - The installer carries no signature, so Windows warns of an unknown publisher.
+  **More info** and then **Run anyway** start it. Windows 11 may block it
+  altogether while Smart App Control is on, which allows no exception for a
+  single program.
+- The release shows the SHA-256 of each file. `Get-FileHash` in PowerShell gives
+  that of the download, to compare the two.
 - The command line is `memocypher.exe` in the folder of the program, by default
   `%LOCALAPPDATA%\Programs\MemoCypher`.
 - Removing the program leaves the settings and key files in `~/.memocypher`.
@@ -204,25 +208,27 @@ usage error.
 
 ### In a browser
 
-A web page opens `.age` files for people who cannot install a program, on a
-computer or on a phone. It is a single HTML file, in English or in Brazilian
-Portuguese, and is built with Node.js 22 or newer:
+**<https://senai4life.github.io/MemoCypher/>** opens `.age` files for people who
+cannot install a program, on a computer or on a phone. The page speaks English
+and Brazilian Portuguese. It asks for the passphrase or the key file, opens the
+file on the device and offers the content for saving. It forbids itself every
+connection, so neither the file nor the passphrase is sent anywhere. It only
+opens files, and does not read `.mcz` containers.
+
+<p align="center">
+  <img src="docs/browser.gif" width="320" alt="The page at the size of a phone. contract.pdf.age is chosen, its passphrase is typed, and contract.pdf is offered for saving.">
+</p>
+
+The page is a single HTML file. Each
+[release](https://github.com/SENAI4LIFE/MemoCypher/releases/latest) holds it as
+`memocypher-reader.html`, to open from a folder or to put on a web server of your
+own. It is built with Node.js 22 or newer:
 
 ```
 cd web
 npm ci --ignore-scripts
 npm run build          # -> web/dist/memocypher-reader.html
 ```
-
-Open the result from a folder, or put it on a web server. It asks for the
-passphrase or the key file, opens the file on the device and offers the content
-for saving. The page forbids itself every connection, so neither the file nor
-the passphrase is sent anywhere. It only opens files, and does not read `.mcz`
-containers.
-
-<p align="center">
-  <img src="docs/browser.gif" width="320" alt="The page at the size of a phone. contract.pdf.age is chosen, its passphrase is typed, and contract.pdf is offered for saving.">
-</p>
 
 - A viewer that runs no scripts, such as the preview of an attachment on some
   phones, shows only a note. The page then has to come from a web server.
@@ -392,7 +398,8 @@ What it deliberately does not claim:
 - **No protection from an altered page.** Whoever can change the browser page can
   make it give away what is typed into it. Get it from a source you trust, not
   from the message that brings the encrypted file. The same source always gives
-  the same file, so a copy can be compared with one you build.
+  the same file, so a copy can be compared with one you build. What its address
+  delivers can change from one visit to the next. A saved copy stays as it is.
 
 Key management:
 
@@ -442,7 +449,7 @@ The installer is built on Windows, with Python 3.14 and
 ```
 python -m pip install --require-hashes -r windows/requirements.txt
 python -m PyInstaller --noconfirm windows/memocypher.spec
-iscc windows/memocypher.iss            # -> dist/memocypher-1.0.0-setup.exe
+iscc windows/memocypher.iss            # -> dist/memocypher-VERSION-setup.exe
 python -m pytest windows
 ```
 

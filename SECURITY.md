@@ -8,13 +8,14 @@ of the repository. It takes an account on GitHub, and only the maintainer reads
 it. Please open no public issue or pull request, because everyone who has
 encrypted files is at risk until there is a correction.
 
-A useful report names the commit and the system, the steps, and what an attacker
+A useful report names the version and the system, the steps, and what an attacker
 gains. A file that shows the problem helps, if it was made for the report. Never
 send a file, a key file or a passphrase that is in use.
 
 ## Supported versions
 
-Corrections are made on the `main` branch only.
+Only the latest release. A correction is published as a new release, which also
+replaces the page at <https://senai4life.github.io/MemoCypher/>.
 
 ## What is a vulnerability
 

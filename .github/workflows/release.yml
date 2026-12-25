@@ -1,0 +1,58 @@
+name: Release
+
+# A release is published by hand, as a pre-release. The rest happens here.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  page:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: memocypher-reader.html
+          path: site
+      - run: mv site/memocypher-reader.html site/index.html
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+
+  # Last, so that the latest release always has its files and its page.
+  files:
+    needs: page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: memocypher-*
+          path: dist
+          merge-multiple: true
+      - name: Add the files to the release and mark it as the latest
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          gh release upload "$GITHUB_REF_NAME" --clobber \
+            "dist/memocypher-$version-setup.exe" dist/memocypher-reader.html
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
